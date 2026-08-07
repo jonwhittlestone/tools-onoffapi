@@ -332,6 +332,51 @@ func TestBuildStartCmd_NonAccountLockOmitsLockoutDuration(t *testing.T) {
 	}
 }
 
+// --- stopping an account-lock even after screentime-timer.py's own
+// process has died (e.g. survived a reboot — enforcement continues via
+// the independent systemd timer with nothing left for --stop to signal) ---
+
+func TestBuildStopCmd_AccountLockoutAddsFallbackUnlock(t *testing.T) {
+	got := buildStopCmd("homeworkhero", true)
+	want := "python3 ~/screentime-timer.py --stop ; rm -f ~/.screentime-lockout-until ; sudo -n passwd -u homeworkhero"
+	if got != want {
+		t.Errorf("buildStopCmd() = %q, want %q", got, want)
+	}
+}
+
+func TestBuildStopCmd_NonAccountLockoutOmitsFallback(t *testing.T) {
+	got := buildStopCmd("maker", false)
+	want := "python3 ~/screentime-timer.py --stop"
+	if got != want {
+		t.Errorf("buildStopCmd() = %q, want %q", got, want)
+	}
+}
+
+func TestStopScreentime_UsesAccountLockoutFallback(t *testing.T) {
+	store := models.NewStore()
+	store.Create(models.Machine{
+		ID: "multi11", Name: "Multi11", IP: "192.168.0.99", MAC: "aa:bb:cc:dd:ee:ff",
+		SSHUser: "jon", SSHKeyPath: "/some/key",
+		ScreentimeUsers: []models.ScreentimeUser{
+			// nonexistent key file — exercises the same
+			// validation-then-SSH-failure path used elsewhere in this file;
+			// proves the request reaches the SSH stage (500) rather than
+			// getting rejected earlier, without needing a real SSH target.
+			{ID: "homeworkhero", SSHUser: "homeworkhero", SSHKeyPath: "/nonexistent/key", HasAccountLockout: true},
+		},
+	})
+	h := NewMachineHandler(store)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	req := httptest.NewRequest("DELETE", "/machines/multi11/screentime?user=homeworkhero", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("expected 500 (SSH dial failed), got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestParseDurationSecs(t *testing.T) {
 	cases := []struct {
 		input string

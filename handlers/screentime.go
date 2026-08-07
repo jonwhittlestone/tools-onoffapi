@@ -422,13 +422,31 @@ func (h *MachineHandler) stopScreentime(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := screentimeSSH(su.SSHUser, su.SSHKeyPath, effectiveIP(m, h.networkMode.Get()), "python3 ~/screentime-timer.py --stop"); err != nil {
+	cmd := buildStopCmd(su.SSHUser, su.HasAccountLockout)
+	if err := screentimeSSH(su.SSHUser, su.SSHKeyPath, effectiveIP(m, h.networkMode.Get()), cmd); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("command failed: %v", err))
 		return
 	}
 
 	h.screentimeStore.clear(screentimeStoreKey(id, su))
 	writeJSON(w, http.StatusOK, map[string]string{"status": "timer stopped"})
+}
+
+// buildStopCmd builds the remote stop command. screentime-timer.py's own
+// --stop only works while its process is still alive to receive the
+// signal — for HasAccountLockout profiles, also directly clear the durable
+// lockout timestamp and restore login as a fallback, since that process
+// may already be gone (e.g. the machine rebooted mid-lockout — enforcement
+// continues via the independent systemd timer, see main-homework-hero.md,
+// with nothing left for a plain --stop to signal). do_stop() always exits
+// 0 regardless of whether it found a process, so chaining with `;` rather
+// than `&&` doesn't skip this fallback either way — belt and suspenders.
+func buildStopCmd(sshUser string, hasAccountLockout bool) string {
+	cmd := "python3 ~/screentime-timer.py --stop"
+	if hasAccountLockout {
+		cmd += fmt.Sprintf(" ; rm -f ~/.screentime-lockout-until ; sudo -n passwd -u %s", sshUser)
+	}
+	return cmd
 }
 
 // --- helpers ---

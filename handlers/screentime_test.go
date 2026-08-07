@@ -377,6 +377,60 @@ func TestStopScreentime_UsesAccountLockoutFallback(t *testing.T) {
 	}
 }
 
+// --- "active" must cover the whole account-lock lifecycle (countdown +
+// lockout), not just the countdown — otherwise STOP TIMER gets disabled
+// mid-lockout, right when it's needed. Found via live testing. ---
+
+func TestAccountLockTrackedSecs_IncludesLockout(t *testing.T) {
+	got := accountLockTrackedSecs(1800, 7200) // 30m countdown + 2h lockout
+	want := 9000
+	if got != want {
+		t.Errorf("accountLockTrackedSecs(1800, 7200) = %d, want %d", got, want)
+	}
+}
+
+func TestParseRemoteState_LockedIsRunning(t *testing.T) {
+	remaining, running := parseRemoteState("LOCKED 01:58:18")
+	if !running {
+		t.Error("expected running=true for LOCKED state")
+	}
+	want := 1*3600 + 58*60 + 18
+	if remaining != want {
+		t.Errorf("remaining = %d, want %d", remaining, want)
+	}
+}
+
+func TestParseRemoteState_DisplayStillWorks(t *testing.T) {
+	remaining, running := parseRemoteState("display 00:29:59 #d0d0d0 0")
+	if !running {
+		t.Error("expected running=true for display state")
+	}
+	if remaining != 29*60+59 {
+		t.Errorf("remaining = %d, want %d", remaining, 29*60+59)
+	}
+}
+
+func TestParseRemoteState_FadeIsNotRunning(t *testing.T) {
+	_, running := parseRemoteState("FADE Sorry, time's up")
+	if running {
+		t.Error("expected running=false for FADE state")
+	}
+}
+
+func TestParseRemoteState_EmptyIsNotRunning(t *testing.T) {
+	_, running := parseRemoteState("")
+	if running {
+		t.Error("expected running=false for empty state")
+	}
+}
+
+func TestParseRemoteState_LockedZeroRemainingIsNotRunning(t *testing.T) {
+	_, running := parseRemoteState("LOCKED 00:00:00")
+	if running {
+		t.Error("expected running=false once LOCKED countdown reaches zero")
+	}
+}
+
 func TestParseDurationSecs(t *testing.T) {
 	cases := []struct {
 		input string

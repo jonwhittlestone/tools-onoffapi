@@ -57,3 +57,34 @@ func TestNewStore_SeedOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestNewStore_HomeworkheroSeededButNotLiveYet guards the explicit "not
+// deployed yet" intent on the homeworkhero ScreentimeUser (main-homework-hero.md)
+// — HasAccountLockout must stay false until the SSH key + scoped sudoers
+// rule + screentime-timer.py are actually confirmed live on doylestone440,
+// not just because the feature exists in code. Flip this test (and the seed
+// data) together once that deployment is done.
+func TestNewStore_HomeworkheroSeededButNotLiveYet(t *testing.T) {
+	s := NewStore()
+	m, ok := s.GetByID("doylestone440")
+	if !ok {
+		t.Fatal("doylestone440 not seeded")
+	}
+	var hh ScreentimeUser
+	found := false
+	for _, su := range m.ScreentimeUsers {
+		if su.ID == "homeworkhero" {
+			hh = su
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("homeworkhero not found in doylestone440's ScreentimeUsers")
+	}
+	if hh.HasAccountLockout {
+		t.Error("HasAccountLockout should still be false — deployment (SSH key, sudoers rule, script) not confirmed live yet")
+	}
+	if hh.SSHUser != "homeworkhero" {
+		t.Errorf("SSHUser = %q, want \"homeworkhero\"", hh.SSHUser)
+	}
+}

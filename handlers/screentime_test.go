@@ -232,6 +232,95 @@ func TestGetScreentime_NonAdminUserDefaultInactive(t *testing.T) {
 	}
 }
 
+// --- account-lock action (homeworkhero screentime, [[main-homework-hero]]) ---
+
+func TestStartScreentime_AccountLockRequiresCapability(t *testing.T) {
+	store := models.NewStore()
+	store.Create(models.Machine{
+		ID: "multi8", Name: "Multi8", IP: "192.168.0.99", MAC: "aa:bb:cc:dd:ee:ff",
+		SSHUser: "jon", SSHKeyPath: "/some/key",
+		ScreentimeUsers: []models.ScreentimeUser{
+			// no HasAccountLockout — account-lock must not be offered to a
+			// profile that has no scoped `passwd -l/-u` sudoers grant deployed.
+			{ID: "someuser", SSHUser: "someuser", SSHKeyPath: "/some/key"},
+		},
+	})
+	h := NewMachineHandler(store)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	body, _ := json.Marshal(screentimeStartRequest{Duration: "30m", Action: "account-lock"})
+	req := httptest.NewRequest("POST", "/machines/multi8/screentime?user=someuser", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("expected 422, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestStartScreentime_AccountLockInvalidLockoutDuration(t *testing.T) {
+	store := models.NewStore()
+	store.Create(models.Machine{
+		ID: "multi9", Name: "Multi9", IP: "192.168.0.99", MAC: "aa:bb:cc:dd:ee:ff",
+		SSHUser: "jon", SSHKeyPath: "/some/key",
+		ScreentimeUsers: []models.ScreentimeUser{
+			{ID: "homeworkhero", SSHUser: "homeworkhero", SSHKeyPath: "/nonexistent/key", HasAccountLockout: true},
+		},
+	})
+	h := NewMachineHandler(store)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	body, _ := json.Marshal(screentimeStartRequest{Duration: "30m", Action: "account-lock", LockoutDuration: "not-a-duration"})
+	req := httptest.NewRequest("POST", "/machines/multi9/screentime?user=homeworkhero", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestStartScreentime_AccountLockDefaultsLockoutDuration(t *testing.T) {
+	store := models.NewStore()
+	store.Create(models.Machine{
+		ID: "multi10", Name: "Multi10", IP: "192.168.0.99", MAC: "aa:bb:cc:dd:ee:ff",
+		SSHUser: "jon", SSHKeyPath: "/some/key",
+		ScreentimeUsers: []models.ScreentimeUser{
+			// key file doesn't exist — exercises validation-then-SSH-failure
+			// path (500 from the dial), proving lockout_duration defaulted and
+			// parsed successfully rather than getting rejected as invalid (400).
+			{ID: "homeworkhero", SSHUser: "homeworkhero", SSHKeyPath: "/nonexistent/key", HasAccountLockout: true},
+		},
+	})
+	h := NewMachineHandler(store)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	body, _ := json.Marshal(screentimeStartRequest{Duration: "30m", Action: "account-lock"})
+	req := httptest.NewRequest("POST", "/machines/multi10/screentime?user=homeworkhero", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("expected 500 (validation passed, SSH dial failed), got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBuildStartCmd_AccountLockIncludesLockoutDuration(t *testing.T) {
+	got := buildStartCmd("30m", "account-lock", "60m")
+	want := "python3 ~/screentime-timer.py 30m --action account-lock --lockout-duration 60m"
+	if got != want {
+		t.Errorf("buildStartCmd() = %q, want %q", got, want)
+	}
+}
+
+func TestBuildStartCmd_NonAccountLockOmitsLockoutDuration(t *testing.T) {
+	got := buildStartCmd("30m", "lock", "")
+	want := "python3 ~/screentime-timer.py 30m --action lock"
+	if got != want {
+		t.Errorf("buildStartCmd() = %q, want %q", got, want)
+	}
+}
+
 func TestParseDurationSecs(t *testing.T) {
 	cases := []struct {
 		input string

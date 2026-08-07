@@ -30,10 +30,11 @@ func resolveScreentimeUser(m models.Machine, userID string) (models.ScreentimeUs
 		// SSHUser/SSHKeyPath) so the caller's own credential check reports the
 		// right "missing SSH credentials" error instead of "unknown user".
 		return models.ScreentimeUser{
-			ID:         m.SSHUser,
-			SSHUser:    m.SSHUser,
-			SSHKeyPath: m.SSHKeyPath,
-			IsAdmin:    m.IsAdmin,
+			ID:                m.SSHUser,
+			SSHUser:           m.SSHUser,
+			SSHKeyPath:        m.SSHKeyPath,
+			IsAdmin:           m.IsAdmin,
+			HasAccountLockout: m.HasAccountLockout,
 		}, true
 	}
 	for _, su := range m.ScreentimeUsers {
@@ -229,7 +230,15 @@ func (s *screentimeStore) loadFromFile() {
 type screentimeStartRequest struct {
 	Duration string `json:"duration"`
 	Action   string `json:"action"`
+	// LockoutDuration is only meaningful when Action == "account-lock" — how
+	// long the account stays locked (passwd -l) before auto-restoring
+	// (passwd -u). Defaults to defaultLockoutDuration if empty.
+	LockoutDuration string `json:"lockout_duration,omitempty"`
 }
+
+// defaultLockoutDuration is applied when action=account-lock and no
+// lockout_duration was given in the request.
+const defaultLockoutDuration = "60m"
 
 // getScreentime handles GET /machines/{id}/screentime.
 // When the API has no recorded timer, it falls back to reading /tmp/screentime-state
@@ -349,8 +358,12 @@ func (h *MachineHandler) startScreentime(w http.ResponseWriter, r *http.Request)
 	if req.Action == "" {
 		req.Action = "lock"
 	}
-	if req.Action != "lock" && req.Action != "suspend" && req.Action != "poweroff" {
-		writeError(w, http.StatusBadRequest, "action must be lock, suspend, or poweroff")
+	if req.Action != "lock" && req.Action != "suspend" && req.Action != "poweroff" && req.Action != "account-lock" {
+		writeError(w, http.StatusBadRequest, "action must be lock, suspend, poweroff, or account-lock")
+		return
+	}
+	if req.Action == "account-lock" && !su.HasAccountLockout {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("account-lock is not available for screentime user %q (no passwd -l/-u sudoers grant deployed)", su.ID))
 		return
 	}
 
@@ -360,7 +373,17 @@ func (h *MachineHandler) startScreentime(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cmd := buildStartCmd(req.Duration, req.Action)
+	if req.Action == "account-lock" {
+		if req.LockoutDuration == "" {
+			req.LockoutDuration = defaultLockoutDuration
+		}
+		if _, err := parseDurationSecs(req.LockoutDuration); err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid lockout_duration: %v", err))
+			return
+		}
+	}
+
+	cmd := buildStartCmd(req.Duration, req.Action, req.LockoutDuration)
 	startedAt := time.Now()
 	if err := screentimeSSH(su.SSHUser, su.SSHKeyPath, effectiveIP(m, h.networkMode.Get()), cmd); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("command failed: %v", err))
@@ -438,11 +461,17 @@ func fmtSecs(s int) string {
 	return fmt.Sprintf("%02d:%02d:%02d", h, m, sec)
 }
 
-func buildStartCmd(duration, action string) string {
+// buildStartCmd builds the remote screentime-timer.py invocation.
+// lockoutDuration is only appended when action == "account-lock" — it has
+// no meaning for lock/suspend/poweroff and is ignored if given for those.
+func buildStartCmd(duration, action, lockoutDuration string) string {
 	parts := []string{
 		"python3", "~/screentime-timer.py",
 		duration,
 		"--action", action,
+	}
+	if action == "account-lock" && lockoutDuration != "" {
+		parts = append(parts, "--lockout-duration", lockoutDuration)
 	}
 	return strings.Join(parts, " ")
 }

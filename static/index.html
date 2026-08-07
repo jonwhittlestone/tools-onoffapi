@@ -97,6 +97,21 @@
         const screentimeUsersByMachine = {};
         const selectedScreentimeUser = {};
 
+        // allScreentimeUsers prepends the machine's own default/implicit
+        // profile (its top-level ssh_user — e.g. "maker" for doylestone440)
+        // ahead of any explicit screentime_users (e.g. "homeworkhero") so
+        // BOTH show as tabs, not just the explicit ones. Without this, a
+        // machine with any screentime_users would silently lose its default
+        // profile from the dashboard entirely — no tab to switch back to it,
+        // and the initial selection would jump to whichever explicit user
+        // happens to be first. Matches the backend's own resolveScreentimeUser,
+        // which already treats the default profile as just another
+        // selectable user keyed by ssh_user.
+        function allScreentimeUsers(m) {
+            const explicit = m.screentime_users || [];
+            return m.ssh_user ? [{ id: m.ssh_user }, ...explicit] : explicit;
+        }
+
         function getSelectedScreentimeUser(machineId) {
             if (selectedScreentimeUser[machineId]) return selectedScreentimeUser[machineId];
             const users = screentimeUsersByMachine[machineId] || [];
@@ -220,13 +235,13 @@
                         <span class="state-indicator"></span>
                         <span class="status" id="status-${m.id}"></span>
                     </div>
-                    ${m.has_screentime ? screentimePanel(m.id, m.screentime_users) : ''}
+                    ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m)) : ''}
                     ${m.has_volume ? volumePanel(m.id) : ''}
                 </div>
             `).join('');
             machines.forEach(m => {
                 pollState(m.id);
-                screentimeUsersByMachine[m.id] = m.screentime_users || [];
+                screentimeUsersByMachine[m.id] = allScreentimeUsers(m);
                 if (m.has_screentime) {
                     if (!selectedScreentimeUser[m.id] && screentimeUsersByMachine[m.id].length) {
                         selectedScreentimeUser[m.id] = screentimeUsersByMachine[m.id][0].id;

@@ -139,26 +139,28 @@ func NewStore() *Store {
 		// account-lock works via a narrow scoped sudoers grant instead, not
 		// general sudo (see ScreentimeUser.HasAccountLockout doc comment).
 		//
-		// NOT YET DEPLOYED — HasAccountLockout stays false until all of the
-		// following exist on the real machines:
-		//   1. SSH keypair generated on doylestonex, public key in
-		//      homeworkhero's authorized_keys on doylestone440:
-		//        ssh-keygen -t ed25519 -f /home/admin/.ssh/id_homeworkhero440_screentime -N ""
-		//        ssh-copy-id -i /home/admin/.ssh/id_homeworkhero440_screentime.pub homeworkhero@<doylestone440 IP>
-		//   2. Scoped sudoers rule on doylestone440 (mirrors onoffapi-poweroff-maker):
-		//        homeworkhero ALL=(root) NOPASSWD: /usr/bin/passwd -l homeworkhero, /usr/bin/passwd -u homeworkhero
-		//   3. screentime-timer.py (feature/account-lock-homeworkhero branch,
+		// DEPLOYED and live-verified 2026-08-07 (see main-homework-hero.md):
+		//   1. SSH keypair on doylestonex (id_homeworkhero440_screentime),
+		//      public key in homeworkhero's authorized_keys on doylestone440
+		//      — confirmed working end-to-end over the Tailscale IP.
+		//   2. Scoped sudoers rule on doylestone440 (mirrors
+		//      onoffapi-poweroff-maker): homeworkhero ALL=(root) NOPASSWD:
+		//      /usr/bin/passwd -l homeworkhero, /usr/bin/passwd -u homeworkhero
+		//      — verified via `sudo -l` AND a real lock/unlock cycle.
+		//   3. screentime-timer.py (feature/account-lock-homeworkhero,
 		//      tools-screentime-gnome-extension) deployed to
-		//      homeworkhero@doylestone440's home directory.
-		// Blocked on network access to doylestone440/doylestonex at the time
-		// this was written — see main-homework-hero.md for status.
+		//      homeworkhero@doylestone440's home, checksum-verified.
+		//   4. Full integration test: `5s --action account-lock
+		//      --lockout-duration 6s` run for real — state file showed
+		//      "LOCKED 6", account was actually locked, then auto-restored
+		//      and the process exited cleanly with the state file cleared.
 		ScreentimeUsers: []ScreentimeUser{
 			{
 				ID:                "homeworkhero",
 				SSHUser:           "homeworkhero",
 				SSHKeyPath:        "/home/admin/.ssh/id_homeworkhero440_screentime",
 				IsAdmin:           false,
-				HasAccountLockout: false, // flip true only once steps 1-3 above are confirmed live
+				HasAccountLockout: true,
 			},
 		},
 	})

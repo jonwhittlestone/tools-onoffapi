@@ -58,13 +58,13 @@ func TestNewStore_SeedOrder(t *testing.T) {
 	}
 }
 
-// TestNewStore_HomeworkheroSeededButNotLiveYet guards the explicit "not
-// deployed yet" intent on the homeworkhero ScreentimeUser (main-homework-hero.md)
-// — HasAccountLockout must stay false until the SSH key + scoped sudoers
-// rule + screentime-timer.py are actually confirmed live on doylestone440,
-// not just because the feature exists in code. Flip this test (and the seed
-// data) together once that deployment is done.
-func TestNewStore_HomeworkheroSeededButNotLiveYet(t *testing.T) {
+// TestNewStore_HomeworkheroAccountLockoutDeployed pins HasAccountLockout to
+// true now that the deployment (SSH key, scoped sudoers rule,
+// screentime-timer.py) is confirmed live on doylestone440 and integration-
+// tested for real (main-homework-hero.md, 2026-08-07) — not just present in
+// code. If this ever needs reverting to false, that should be a deliberate
+// change to this test too, not a silent regression.
+func TestNewStore_HomeworkheroAccountLockoutDeployed(t *testing.T) {
 	s := NewStore()
 	m, ok := s.GetByID("doylestone440")
 	if !ok {
@@ -81,8 +81,8 @@ func TestNewStore_HomeworkheroSeededButNotLiveYet(t *testing.T) {
 	if !found {
 		t.Fatal("homeworkhero not found in doylestone440's ScreentimeUsers")
 	}
-	if hh.HasAccountLockout {
-		t.Error("HasAccountLockout should still be false — deployment (SSH key, sudoers rule, script) not confirmed live yet")
+	if !hh.HasAccountLockout {
+		t.Error("HasAccountLockout should be true — deployment is confirmed live")
 	}
 	if hh.SSHUser != "homeworkhero" {
 		t.Errorf("SSHUser = %q, want \"homeworkhero\"", hh.SSHUser)

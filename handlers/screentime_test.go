@@ -305,6 +305,17 @@ func TestStartScreentime_AccountLockDefaultsLockoutDuration(t *testing.T) {
 	}
 }
 
+// TestDefaultLockoutDurationIs2h pins the dashboard-specified default
+// (main-homework-hero.md: "Login Disable Duration" defaults to 2h, not the
+// 60m originally guessed before this was a user-configurable dashboard
+// control) — a silent change to this constant should fail a test, not just
+// ship unnoticed.
+func TestDefaultLockoutDurationIs2h(t *testing.T) {
+	if defaultLockoutDuration != "2h" {
+		t.Errorf("defaultLockoutDuration = %q, want \"2h\"", defaultLockoutDuration)
+	}
+}
+
 func TestBuildStartCmd_AccountLockIncludesLockoutDuration(t *testing.T) {
 	got := buildStartCmd("30m", "account-lock", "60m")
 	want := "python3 ~/screentime-timer.py 30m --action account-lock --lockout-duration 60m"

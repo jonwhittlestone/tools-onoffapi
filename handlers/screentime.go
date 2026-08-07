@@ -238,7 +238,7 @@ type screentimeStartRequest struct {
 
 // defaultLockoutDuration is applied when action=account-lock and no
 // lockout_duration was given in the request.
-const defaultLockoutDuration = "60m"
+const defaultLockoutDuration = "2h"
 
 // getScreentime handles GET /machines/{id}/screentime.
 // When the API has no recorded timer, it falls back to reading /tmp/screentime-state

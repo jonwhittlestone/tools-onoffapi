@@ -109,7 +109,18 @@
         // selectable user keyed by ssh_user.
         function allScreentimeUsers(m) {
             const explicit = m.screentime_users || [];
-            return m.ssh_user ? [{ id: m.ssh_user }, ...explicit] : explicit;
+            return m.ssh_user ? [{ id: m.ssh_user, has_account_lockout: !!m.has_account_lockout }, ...explicit] : explicit;
+        }
+
+        // Looks up has_account_lockout for whichever screentime user is
+        // currently selected for this machine — gates the account-lock
+        // controls so they only show for profiles that actually support it
+        // (homeworkhero only, for now — see main-homework-hero.md).
+        function selectedUserHasAccountLockout(machineId) {
+            const uid = getSelectedScreentimeUser(machineId);
+            const users = screentimeUsersByMachine[machineId] || [];
+            const u = users.find(u => u.id === uid);
+            return !!(u && u.has_account_lockout);
         }
 
         function getSelectedScreentimeUser(machineId) {
@@ -130,6 +141,10 @@
                 panel.querySelectorAll('.screentime-tab').forEach(btn => {
                     btn.classList.toggle('active', btn.dataset.user === userId);
                 });
+            }
+            const lockoutControls = document.getElementById('st-lockout-controls-' + machineId);
+            if (lockoutControls) {
+                lockoutControls.style.display = selectedUserHasAccountLockout(machineId) ? '' : 'none';
             }
             startScreentimePoll(machineId);
         }
@@ -355,6 +370,21 @@
                 <div class="screentime-inputs">
                     <input type="text" id="st-duration-${id}" placeholder="e.g. 1h30m" value="1h">
                 </div>
+                <div class="account-lockout-controls" id="st-lockout-controls-${id}"
+                     style="display:${(users && users[0] && users[0].has_account_lockout) ? '' : 'none'}">
+                    <label>
+                        <input type="checkbox" id="st-lockout-enable-${id}" checked>
+                        Disable Login After Overlay
+                    </label>
+                    <label>
+                        Login Disable Duration:
+                        <select id="st-lockout-duration-${id}">
+                            <option value="30m">30m</option>
+                            <option value="1h">1h</option>
+                            <option value="2h" selected>2h</option>
+                        </select>
+                    </label>
+                </div>
                 <div class="screentime-actions">
                     <button id="st-start-${id}" onclick="startScreentime('${id}')">▶ START TIMER</button>
                     <button id="st-stop-${id}" onclick="stopScreentime('${id}')" disabled>■ STOP TIMER</button>
@@ -382,6 +412,18 @@
             statusEl.textContent = 'Starting…';
 
             const body = { duration, action: 'lock' };
+            // account-lock controls only exist/apply for profiles with
+            // has_account_lockout (checked via selectedUserHasAccountLockout
+            // when the block's shown at all — the checkbox itself won't be
+            // in the DOM's visible state otherwise, but double-check here
+            // too rather than trust visibility alone).
+            if (selectedUserHasAccountLockout(machineId)) {
+                const lockoutEnabled = document.getElementById('st-lockout-enable-' + machineId)?.checked;
+                if (lockoutEnabled) {
+                    body.action = 'account-lock';
+                    body.lockout_duration = document.getElementById('st-lockout-duration-' + machineId)?.value || '2h';
+                }
+            }
 
             try {
                 const res = await fetch('./machines/' + machineId + '/screentime' + screentimeQS(machineId), {

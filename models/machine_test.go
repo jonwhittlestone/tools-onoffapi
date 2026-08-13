@@ -57,3 +57,34 @@ func TestNewStore_SeedOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestNewStore_HomeworkheroAccountLockoutDeployed pins HasAccountLockout to
+// true now that the deployment (SSH key, scoped sudoers rule,
+// screentime-timer.py) is confirmed live on doylestone440 and integration-
+// tested for real (main-homework-hero.md, 2026-08-07) — not just present in
+// code. If this ever needs reverting to false, that should be a deliberate
+// change to this test too, not a silent regression.
+func TestNewStore_HomeworkheroAccountLockoutDeployed(t *testing.T) {
+	s := NewStore()
+	m, ok := s.GetByID("doylestone440")
+	if !ok {
+		t.Fatal("doylestone440 not seeded")
+	}
+	var hh ScreentimeUser
+	found := false
+	for _, su := range m.ScreentimeUsers {
+		if su.ID == "homeworkhero" {
+			hh = su
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("homeworkhero not found in doylestone440's ScreentimeUsers")
+	}
+	if !hh.HasAccountLockout {
+		t.Error("HasAccountLockout should be true — deployment is confirmed live")
+	}
+	if hh.SSHUser != "homeworkhero" {
+		t.Errorf("SSHUser = %q, want \"homeworkhero\"", hh.SSHUser)
+	}
+}

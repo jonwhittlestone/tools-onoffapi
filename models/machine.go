@@ -15,6 +15,15 @@ type ScreentimeUser struct {
 	SSHUser    string `json:"ssh_user"`
 	SSHKeyPath string `json:"ssh_key_path"`
 	IsAdmin    bool   `json:"is_admin,omitempty"`
+	// HasAccountLockout gates the "account-lock" screentime action — expiry
+	// runs `passwd -l` (not suspend/poweroff/screen-lock) and auto-restores
+	// with `passwd -u` after a configurable window. Independent of IsAdmin:
+	// it doesn't need general sudo, just a narrow NOPASSWD sudoers rule
+	// scoped to exactly `passwd -l/-u <this account>` deployed on the target
+	// machine (same pattern as doylestone440's existing
+	// onoffapi-poweroff-maker rule) — set this true only once that grant is
+	// actually in place, not just because the feature exists in code.
+	HasAccountLockout bool `json:"has_account_lockout,omitempty"`
 }
 
 // Machine represents a network-accessible machine that can be remotely controlled.
@@ -48,8 +57,11 @@ type Machine struct {
 	// IsAdmin says whether SSHUser has sudo on this machine — determines
 	// whether the account-lockout trick (self-chpasswd) is available for the
 	// default screentime profile (used when ScreentimeUsers is empty/unset).
-	IsAdmin         bool             `json:"is_admin,omitempty"`
-	ScreentimeUsers []ScreentimeUser `json:"screentime_users,omitempty"`
+	IsAdmin bool `json:"is_admin,omitempty"`
+	// HasAccountLockout mirrors ScreentimeUser.HasAccountLockout for the
+	// default profile (SSHUser itself, used when ScreentimeUsers is empty).
+	HasAccountLockout bool             `json:"has_account_lockout,omitempty"`
+	ScreentimeUsers   []ScreentimeUser `json:"screentime_users,omitempty"`
 }
 
 // Store is a simple in-memory data store backed by a map.
@@ -137,6 +149,35 @@ func NewStore() *Store {
 		HasVolume:            true,
 		HasScopedPasswordSet: true,  // requires /usr/local/bin/onoffapi-set-password-maker.sh + /etc/sudoers.d/onoffapi-setpw-maker on the box (Part 18.01)
 		IsAdmin:              false, // maker has no sudo on doylestone440 — explicit, not just the zero value
+		// homeworkhero: second OS account on this same physical machine
+		// (main-homework-hero.md), same "not in sudo group" story as maker —
+		// account-lock works via a narrow scoped sudoers grant instead, not
+		// general sudo (see ScreentimeUser.HasAccountLockout doc comment).
+		//
+		// DEPLOYED and live-verified 2026-08-07 (see main-homework-hero.md):
+		//   1. SSH keypair on doylestonex (id_homeworkhero440_screentime),
+		//      public key in homeworkhero's authorized_keys on doylestone440
+		//      — confirmed working end-to-end over the Tailscale IP.
+		//   2. Scoped sudoers rule on doylestone440 (mirrors
+		//      onoffapi-poweroff-maker): homeworkhero ALL=(root) NOPASSWD:
+		//      /usr/bin/passwd -l homeworkhero, /usr/bin/passwd -u homeworkhero
+		//      — verified via `sudo -l` AND a real lock/unlock cycle.
+		//   3. screentime-timer.py (feature/account-lock-homeworkhero,
+		//      tools-screentime-gnome-extension) deployed to
+		//      homeworkhero@doylestone440's home, checksum-verified.
+		//   4. Full integration test: `5s --action account-lock
+		//      --lockout-duration 6s` run for real — state file showed
+		//      "LOCKED 6", account was actually locked, then auto-restored
+		//      and the process exited cleanly with the state file cleared.
+		ScreentimeUsers: []ScreentimeUser{
+			{
+				ID:                "homeworkhero",
+				SSHUser:           "homeworkhero",
+				SSHKeyPath:        "/home/admin/.ssh/id_homeworkhero440_screentime",
+				IsAdmin:           false,
+				HasAccountLockout: true,
+			},
+		},
 	})
 	// madebyjon: Jon's dev laptop (first Lenovo, T440s). WiFi-only, WoL not viable.
 	s.Create(Machine{

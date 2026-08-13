@@ -72,7 +72,12 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .checkbox-label input[type="checkbox"] { width: 1.1rem; height: 1.1rem; cursor: pointer; }
 .screentime-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
 .screentime-actions button { flex: 1; font-size: 1rem; padding: 0.6rem 1.2rem; margin: 0; text-transform: uppercase; letter-spacing: 0.04em; }
-.unlock-btn { background: none; border: 1px solid var(--card-border); }
+/* Explicit `color` matters here: without it this button falls back to the
+   browser's native button-text color, which stays dark regardless of theme —
+   fine on the light theme's white background, but low-contrast to the point
+   of unreadable against the dark theme's background showing through the
+   transparent fill. var(--fg) matches every other themed text on the page. */
+.unlock-btn { background: none; color: var(--fg); border: 1px solid var(--card-border); }
 .password-inputs { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
 .password-inputs input[type="password"] { padding: 0.4rem 0.6rem; font-size: 1rem; width: 10em; background: var(--bg); color: var(--fg); border: 1px solid var(--card-border); border-radius: 4px; }
 .password-inputs button { font-size: 0.9rem; padding: 0.4rem 0.8rem; margin: 0; }

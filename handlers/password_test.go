@@ -106,6 +106,36 @@ func TestSetPassword_InvalidBody(t *testing.T) {
 	}
 }
 
+// TestSetPassword_ScopedMachine_NoSudoPwRequired covers machines whose
+// SSHUser has no general sudo (e.g. maker on doylestone440) — they use a
+// narrow NOPASSWD-scoped wrapper script instead of `sudo -S chpasswd`, so
+// they must NOT be rejected for having no SSHSudoPw on file. The key path
+// is deliberately bogus so we can distinguish "got past the sudo-pw gate"
+// (500, SSH key read failure) from "rejected at the gate" (422).
+func TestSetPassword_ScopedMachine_NoSudoPwRequired(t *testing.T) {
+	store := models.NewStore()
+	store.Create(models.Machine{
+		ID:                   "scopedpw",
+		Name:                 "Scoped Password Machine",
+		IP:                   "192.168.0.99",
+		MAC:                  "aa:bb:cc:dd:ee:ff",
+		SSHUser:              "maker",
+		SSHKeyPath:           "/nonexistent/path/id_rsa",
+		HasScopedPasswordSet: true,
+	})
+	h := NewMachineHandler(store)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	body, _ := json.Marshal(setPasswordRequest{Password: "newpass"})
+	req := httptest.NewRequest("POST", "/machines/scopedpw/password", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("expected 500 (past the sudo-pw gate, failing on the bogus key file), got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestSetPassword_MissingKeyFile(t *testing.T) {
 	store := models.NewStore()
 	store.Create(models.Machine{

@@ -33,6 +33,18 @@ type Machine struct {
 	HideSuspend   bool   `json:"hide_suspend,omitempty"`
 	HasScreentime bool   `json:"has_screentime,omitempty"`
 	HasVolume     bool   `json:"has_volume,omitempty"` // shows the volume/mute dashboard controls; SSHes as SSHUser, no sudo needed (plain pactl)
+	// HasScopedPasswordSet gates password-set access for machines whose
+	// SSHUser has no general sudo (e.g. maker on doylestone440 — see
+	// IsAdmin doc comment below). Instead of `sudo -S chpasswd` (which
+	// needs SSHSudoPw to authenticate general sudo, and would fail outright
+	// for a non-sudo-group user regardless of password), it runs a narrow
+	// NOPASSWD-scoped wrapper script deployed on the target machine —
+	// /usr/local/bin/onoffapi-set-password-<sshuser>.sh, granted via
+	// /etc/sudoers.d/onoffapi-setpw-<sshuser> — that only ever changes that
+	// one account's own password (same pattern as the poweroff-only and
+	// homeworkhero passwd -l/-u scoped grants). No SSHSudoPw is read or
+	// needed for these machines.
+	HasScopedPasswordSet bool `json:"has_scoped_password_set,omitempty"`
 	// IsAdmin says whether SSHUser has sudo on this machine — determines
 	// whether the account-lockout trick (self-chpasswd) is available for the
 	// default screentime profile (used when ScreentimeUsers is empty/unset).
@@ -97,8 +109,10 @@ func NewStore() *Store {
 	// doylestone440: Ubuntu desktop (Lenovo 440), kid dev machine. SSHUser is
 	// `maker` — unlike joseph, maker is NOT in the sudo group by design (see
 	// the doylestone440 setup doc, Part 4), so SSHSudoPw here can't actually
-	// authenticate chpasswd, and SET PASSWORD/UNLOCK ACCOUNT fail at the SSH
-	// layer. Suspend/screen-lock need no sudo. Poweroff DOES need sudo despite
+	// authenticate chpasswd, and UNLOCK ACCOUNT (the removed lockout feature)
+	// failed at the SSH layer. SET PASSWORD now works too (Part 18.01) via
+	// the HasScopedPasswordSet wrapper-script mechanism, which needs no
+	// general sudo. Suspend/screen-lock need no sudo. Poweroff DOES need sudo despite
 	// an earlier assumption otherwise — `sudo poweroff` and even plain
 	// `systemctl poweroff` (via polkit) are both denied for a non-sudo-group
 	// user by default; fixed with a poweroff-only NOPASSWD sudoers entry
@@ -109,19 +123,20 @@ func NewStore() *Store {
 	// ssh-keygen -t ed25519 -f /home/admin/.ssh/id_maker440_screentime -N ""
 	// ssh-copy-id -i /home/admin/.ssh/id_maker440_screentime.pub maker@192.168.0.220
 	s.Create(Machine{
-		ID:            "doylestone440",
-		Name:          "doylestone440",
-		IP:            "192.168.0.55", // drifted from the originally documented .220 — confirmed live via `tailscale status` on doylestonex (2026-07-27)
-		TailscaleIP:   "100.82.116.98",
-		SSHUser:       "maker",
-		SSHKeyPath:    "/home/admin/.ssh/id_maker440_screentime",
-		SSHSudoPw:     os.Getenv("MAKER440_SUDO_PW"),
-		Notes:         "maker's Ubuntu dev/Minecraft machine (Lenovo 440). Screen time managed via screentime-timer.py.",
-		HideWake:      true,
-		HideSuspend:   true,
-		HasScreentime: true,
-		HasVolume:     true,
-		IsAdmin:       false, // maker has no sudo on doylestone440 — explicit, not just the zero value
+		ID:                   "doylestone440",
+		Name:                 "doylestone440",
+		IP:                   "192.168.0.55", // drifted from the originally documented .220 — confirmed live via `tailscale status` on doylestonex (2026-07-27)
+		TailscaleIP:          "100.82.116.98",
+		SSHUser:              "maker",
+		SSHKeyPath:           "/home/admin/.ssh/id_maker440_screentime",
+		SSHSudoPw:            os.Getenv("MAKER440_SUDO_PW"),
+		Notes:                "maker's Ubuntu dev/Minecraft machine (Lenovo 440). Screen time managed via screentime-timer.py.",
+		HideWake:             true,
+		HideSuspend:          true,
+		HasScreentime:        true,
+		HasVolume:            true,
+		HasScopedPasswordSet: true,  // requires /usr/local/bin/onoffapi-set-password-maker.sh + /etc/sudoers.d/onoffapi-setpw-maker on the box (Part 18.01)
+		IsAdmin:              false, // maker has no sudo on doylestone440 — explicit, not just the zero value
 	})
 	// madebyjon: Jon's dev laptop (first Lenovo, T440s). WiFi-only, WoL not viable.
 	s.Create(Machine{

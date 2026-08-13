@@ -36,7 +36,16 @@ func (h *MachineHandler) unlockScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	sessionID := parseActiveSessionID(out, m.SSHUser)
 	if sessionID == "" {
-		writeError(w, http.StatusNotFound, "no active graphical session found for this user")
+		// This is the expected state right after a fresh boot, before anyone
+		// has logged in at the physical keyboard — there's no logind session
+		// yet for logind to unlock. There's no remote way to fix this: GDM
+		// only creates a session by someone typing credentials at the
+		// greeter (or pre-configured autologin, which this deployment
+		// deliberately doesn't use — see Part 18.01.01), and an SSH
+		// connection has no "seat" of its own, so it can never make the
+		// physical screen show a desktop. Say so plainly rather than
+		// surfacing a bare 404.
+		writeError(w, http.StatusNotFound, m.SSHUser+" hasn't logged in yet on this machine — needs to be done at the keyboard, then this button will unlock the screen")
 		return
 	}
 

@@ -390,7 +390,7 @@
                     <button id="st-stop-${id}" onclick="stopScreentime('${id}')" disabled>■ STOP TIMER</button>
                 </div>
                 <div class="screentime-actions">
-                    <button id="st-unlockscreen-${id}" class="unlock-btn" onclick="unlockScreen('${id}')">🔓 UNLOCK SCREEN</button>
+                    <button id="st-unlockscreen-${id}" class="unlock-btn" onclick="unlockScreen('${id}')">🌞 UNLOCK SCREEN</button>
                 </div>
                 <div class="password-inputs">
                     <input type="password" id="st-newpw-${id}" placeholder="New password">
@@ -480,7 +480,20 @@
                     method: 'POST',
                     headers: { 'X-API-Key': apiKey }
                 });
-                statusEl.textContent = res.ok ? '🔓 Screen unlocked' : 'Error ' + res.status;
+                if (res.ok) {
+                    statusEl.textContent = '🔓 Screen unlocked';
+                    return;
+                }
+                // Surface the backend's actual reason (e.g. "hasn't logged in
+                // yet on this machine") instead of a bare status code — the
+                // most common failure (fresh boot, no session yet) has a
+                // specific, actionable message worth showing.
+                let msg = 'Error ' + res.status;
+                try {
+                    const body = await res.json();
+                    if (body.error) msg = body.error;
+                } catch (e) { /* non-JSON error body — fall back to the status code */ }
+                statusEl.textContent = msg;
             } catch (e) {
                 statusEl.textContent = 'Network error';
             }

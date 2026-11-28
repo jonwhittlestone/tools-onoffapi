@@ -2595,6 +2595,21 @@ Requirement: allow an override in the morning so the TV comes on when needed; su
 - **To do at deploy (Commit 39):** set `TV_PARENT_CODE` to the same sequence COUNT-US-DOWN uses on the TV.
 
 
+### TV countdown look: match Joseph's GNOME timer (Jon, 2026-11-28)
+
+> with Joseph's gnome timer, it doesn't count down to the second, it changes every 10 seconds… it slowly pulsates and fades in and out… adopt the same colour scheme… some small text that's illegible on a TV when you're a few feet away… maybe the overlay in general needs to be 15% bigger
+
+Taken from `tools-screentime-gnome-extension` (`screentime-timer.py` and `gnome43/…/extension.js`):
+
+| | GNOME (Joseph's laptop) | TV v0.1 |
+| --- | --- | --- |
+| Update step | every 10 s (`step = min(10, remaining)`) | the shown time is rounded **up** to the next 10 s, so it changes every 10 s. The lock still fires at the real zero |
+| Pulse | opacity 255 ↔ 60, 900 ms each way, `EASE_IN_OUT_SINE`, while `300 ≥ remaining > 180` or `remaining ≤ 60` | identical. The endpoint PoC had **left the pulse out**, and the original 22 Nov POC had it |
+| Colours | `#d0d0d0`, then `#c8d400` at ≤ 60 s, then `#e8a000` at ≤ 30 s. Box `rgba(10,10,10,0.88)`, radius 12 | identical (already in `TimerStyle`) |
+| Size | time 62px, caption 12px (desk monitor) | **box ×1.15**. The caption goes up to ~23px (about ⅓ of the digit height), because ×1.15 alone gives ~14px, which is still unreadable from the sofa. One constant to tune on the real TV |
+
+Tests: Commit 36 (`TimerStyle`: 10 s rounding, pulse windows, colour thresholds, size constants). Built: Commit 37.
+
 ### Commit plan tracker
 
 Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-screentime`.
@@ -2605,10 +2620,10 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 32 | onoffapi | 🟢 | feat: tvStore | `2829d72` | ✅ |
 | 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | `71a0ae5` | ✅ |
 | 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | `2d30b84` | ✅ |
-| 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | | ⬜ |
-| 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher | | ⬜ |
-| 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | | ⬜ |
-| 38 | tv app | — | devex: `make provision`, README, CI | | ⬜ |
+| 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | `82b149e` | ✅ |
+| 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher, GNOME look (10 s steps, pulse windows, colours, size) | `4eb14c9` (tv) | ✅ |
+| 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | `f7bbffc` (tv) | ✅ |
+| 38 | tv app | — | devex: `make provision`, README, CI | `99c8866` (tv) | ✅ |
 | 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | | ⬜ |
 | 40 | onoffapi | 🔴 | test: bedtime window (Europe/London, spans midnight, on/off), parent unlock lasts until next bedtime, `PUT /tv/bedtime` | | ⬜ |
 | 41 | onoffapi | 🟢 | feat: bedtime window, set from the dashboard as and when (start, end, on/off), shown on the TV card | | ⬜ |

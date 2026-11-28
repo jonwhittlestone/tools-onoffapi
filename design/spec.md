@@ -2570,6 +2570,7 @@ States:
 - **Device token:** the TV sends `X-Device-Token`, which is accepted **only** on its own `GET /tv/state`. The secret lives in `.env` (`FRONT_ROOM_TV_TOKEN`) and is never committed. A token pulled off the TV can't wake, shut down or unlock anything. It's checked in constant time (`crypto/subtle`).
 - **Heartbeat:** every poll records `last_seen`, kept in memory only. The card shows 🟢 online if a poll arrived in the last 15 s. There's nothing to ping or SSH.
 - **Sessions** go into the existing Feature 7 session log (`start` on START, `finish` on UNLOCK and LOCK NOW), so 📜 SESSION LOG and CSV work for the TV unchanged.
+- **Bedtime hours are set from the dashboard as and when** (Jon, 2026-11-28): start, end and on/off, stored server-side with the TV state and changeable at any time. Times are London local time, so the binary embeds `time/tzdata` and evaluates in `Europe/London` (GMT/BST), because the container itself is UTC.
 - **Bedtime window (Commits 40–41):** during configured hours the state is `locked`, unless a parent unlocked tonight. This replaces Screen Usage's bedtime password on Kids streams. Screen Usage keeps its Netflix Sunday-only rule.
 
 ### Commit plan tracker
@@ -2578,7 +2579,7 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | | ⬜ |
+| 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | `d16d32d` | ✅ |
 | 32 | onoffapi | 🟢 | feat: tvStore | | ⬜ |
 | 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | | ⬜ |
 | 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | | ⬜ |
@@ -2587,8 +2588,8 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff) + `BootReceiver` | | ⬜ |
 | 38 | tv app | — | devex: `make provision`, README, CI | | ⬜ |
 | 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | | ⬜ |
-| 40 | onoffapi | 🔴 | test: bedtime window | | ⬜ |
-| 41 | onoffapi | 🟢 | feat: bedtime window + shown on the TV card | | ⬜ |
+| 40 | onoffapi | 🔴 | test: bedtime window (Europe/London, spans midnight, on/off), parent unlock lasts until next bedtime, `PUT /tv/bedtime` | | ⬜ |
+| 41 | onoffapi | 🟢 | feat: bedtime window, set from the dashboard as and when (start, end, on/off), shown on the TV card | | ⬜ |
 
 ### Commit 31 🔴 — tvStore tests
 
@@ -2614,13 +2615,19 @@ func TestTVStore_ExpiredCountdownReadsAsLocked(t *testing.T) {
 func (s *tvStore) get(id string, now time.Time) tvView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.settle(id, now).view(now)
+}
+
+// settle is shared with add(): ＋time on an expired countdown must see "locked",
+// not a stale "counting", so it starts a fresh countdown instead of extending one in the past.
+func (s *tvStore) settle(id string, now time.Time) tvState {
 	st := s.states[id]
-	if st.State == "counting" && !now.Before(*st.EndsAt) {
+	if st.State == "counting" && st.EndsAt != nil && !now.Before(*st.EndsAt) {
 		st = tvState{State: "locked"}
 		s.states[id] = st
 		s.save()
 	}
-	return st.view(now)
+	return st
 }
 ```
 

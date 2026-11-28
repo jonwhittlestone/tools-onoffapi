@@ -2541,6 +2541,200 @@ The 📜 LOG button sits in the existing `.screentime-actions` row and only rend
 
 ---
 
+## Feature 8 — TV screen time from the dashboard (Google TV, v0.1)
+
+> Can onoffapi control the countdown and locking of not just (linux) machines but TVs? Today Projectivy (the launcher) plus Screen Usage (formerly TV Usage) do this, but the time limit has to be set on the TV with a code. We want to control the time from a web browser, from the same dashboard as the machines.
+
+The full investigation, the PoC on the front-room TV (YouTube, Beeb and Plex all passed), and Jon's decisions are in the Obsidian note `26-onoffapi/main.md` → "Feature: TV screen time from the dashboard". This section is the build plan for the onoffapi side.
+
+### How it works
+
+The TV **pulls** its state. It has no SSH, and adb doesn't survive a reboot, so the TV app polls `GET /machines/{id}/tv/state` every 5 s over the public HTTPS URL. The server is the single source of truth. That means reboots and power cuts don't reset anything, and wireless debugging is only needed to install the app.
+
+```
+ dashboard ── POST /tv/start|add|lock|unlock ──► tvStore (state, ends_at) ── /app/data/tv-state.json
+                                                     ▲
+ TV app ───── GET /tv/state (X-Device-Token, 5 s) ───┘  → {"state":"counting","remaining_secs":…}
+```
+
+States:
+- `idle`: nothing on screen.
+- `counting`: corner box. The TV ticks locally between polls and locks at zero by itself.
+- `locked`: full-screen lock and media paused.
+
+### Decisions (2026-11-28)
+
+- **A TV is a `Machine`** with a new `HasTVScreentime` flag, not a new top-level type. It gets the card, ordering, the session log and the online indicator for free. Its card hides the SSH-only buttons.
+- **The state machine is pure and takes `now` as a parameter**, the same pattern as the session log. An overdue `counting` resolves to `locked` when read, so nothing has to run on a timer.
+- **＋time while locked unlocks into a new countdown.** "A parent can add more time" is what the lock screen says, so ＋15m on a locked TV gives 15 minutes.
+- **Device token:** the TV sends `X-Device-Token`, which is accepted **only** on its own `GET /tv/state`. The secret lives in `.env` (`FRONT_ROOM_TV_TOKEN`) and is never committed. A token pulled off the TV can't wake, shut down or unlock anything. It's checked in constant time (`crypto/subtle`).
+- **Heartbeat:** every poll records `last_seen`, kept in memory only. The card shows 🟢 online if a poll arrived in the last 15 s. There's nothing to ping or SSH.
+- **Sessions** go into the existing Feature 7 session log (`start` on START, `finish` on UNLOCK and LOCK NOW), so 📜 SESSION LOG and CSV work for the TV unchanged.
+- **One TV card and one bedtime per TV.** Front room (Alice): 18:30 → 05:30. Living room (older child): different hours, set later. The living room gets added after the front room is proven, as a second machine entry with its own token.
+- **Bedtime hours are set from the dashboard as and when** (Jon, 2026-11-28): start, end and on/off, stored server-side with the TV state and changeable at any time. Times are London local time, so the binary embeds `time/tzdata` and evaluates in `Europe/London` (GMT/BST), because the container itself is UTC.
+- **Bedtime window (Commits 40–41):** during configured hours the state is `locked`, unless a parent unlocked tonight. This replaces Screen Usage's bedtime password on Kids streams. Screen Usage keeps its Netflix Sunday-only rule.
+
+### Resilience: power cuts, server outages, morning override (Jon, 2026-11-28)
+
+Requirement: allow an override in the morning so the TV comes on when needed; survive power cuts; and a server outage must never leave the TVs unusable.
+
+| Situation | Behaviour | Where it's built |
+| --- | --- | --- |
+| Morning: need the TV before bedtime ends (e.g. 05:00) | 🔓 UNLOCK on the dashboard unlocks now, and the override lasts **until the next bedtime starts**. It's persisted on the server | Commits 40–41 (test: an unlock during bedtime survives a reload and expires at the next bedtime start) |
+| Power cut, TV | The app starts on `BOOT_COMPLETED` and re-polls. The state is on the server, so nothing resets | Commit 37 + smoke test 39 (pull the plug) |
+| Power cut, server | State, bedtime hours and override are saved to disk with atomic writes. Containers restart by themselves (shown in the August doylestonex outage) | Commits 32 ✅, 41 |
+| Server unreachable, inside the cached bedtime | **Locked**, following the bedtime hours cached from the last successful poll | Commits 36–37 |
+| Server unreachable, outside bedtime | Usable. A countdown already running keeps ticking and locks at zero | Commits 36–37 |
+| Any lock, with or without the server | **A parent D-pad code on the remote dismisses it** (COUNT-US-DOWN F6 pattern: last-N-presses match, no visible reaction to wrong keys). Set from the dashboard and cached on the TV. This is the guaranteed escape hatch, so the TVs can never be stranded | Commits 36–37 (code matcher unit-tested), 41 (code set from the dashboard) |
+
+**Rejected alternative:** auto-unlocking after the server has been unreachable for N minutes. It's simpler, but unplugging the router would beat the lock. ~~Pending Jon's confirmation~~ Confirmed, see below.
+
+**Parent code confirmed (Jon, 2026-11-28): the D-pad escape hatch, using the same D-pad code as COUNT-US-DOWN.**
+- **Matching:** ported from COUNT-US-DOWN's `lock/Lock.kt` (`Pad`, `CodeMatcher`): the last N presses are matched as a suffix, and locked screens show no visible reaction to wrong presses.
+- **Where the code lives:** in the server's `.env` as `TV_PARENT_CODE`, set with `make set-remote-env`, and never committed. onoffapi is a public repo, and the family may have changed COUNT-US-DOWN's default on the TV. The server sends it to the TV with each poll, and the TV caches it so it still works offline.
+- **To do at deploy (Commit 39):** set `TV_PARENT_CODE` to the same sequence COUNT-US-DOWN uses on the TV.
+
+
+### TV countdown look: match Joseph's GNOME timer (Jon, 2026-11-28)
+
+> with Joseph's gnome timer, it doesn't count down to the second, it changes every 10 seconds… it slowly pulsates and fades in and out… adopt the same colour scheme… some small text that's illegible on a TV when you're a few feet away… maybe the overlay in general needs to be 15% bigger
+
+Taken from `tools-screentime-gnome-extension` (`screentime-timer.py` and `gnome43/…/extension.js`):
+
+| | GNOME (Joseph's laptop) | TV v0.1 |
+| --- | --- | --- |
+| Update step | every 10 s (`step = min(10, remaining)`) | the shown time is rounded **up** to the next 10 s, so it changes every 10 s. The lock still fires at the real zero |
+| Pulse | opacity 255 ↔ 60, 900 ms each way, `EASE_IN_OUT_SINE`, while `300 ≥ remaining > 180` or `remaining ≤ 60` | identical. The endpoint PoC had **left the pulse out**, and the original 22 Nov POC had it |
+| Colours | `#d0d0d0`, then `#c8d400` at ≤ 60 s, then `#e8a000` at ≤ 30 s. Box `rgba(10,10,10,0.88)`, radius 12 | identical (already in `TimerStyle`) |
+| Size | time 62px, caption 12px (desk monitor) | **box ×1.15**. The caption goes up to ~23px (about ⅓ of the digit height), because ×1.15 alone gives ~14px, which is still unreadable from the sofa. One constant to tune on the real TV |
+
+Tests: Commit 36 (`TimerStyle`: 10 s rounding, pulse windows, colour thresholds, size constants). Built: Commit 37.
+
+### Smoke test finding (2026-11-28, Commit 39): parent code leaves the dashboard saying "locked"
+
+> but i did unlock with the remote code yet the dashboard still says locked
+
+**Cause:** by design so far, the D-pad code dismissed the lock **on the TV only** (so it works offline) and never told the server. The server and dashboard stayed `locked` while the TV was unlocked. TV log: `parent code entered; dismissed until the next dashboard action or bedtime`. Server: `{"state":"locked"}`.
+
+**Fix (proposed, to build alongside bedtime):**
+- When the code is entered, the TV also calls `POST /machines/{id}/tv/code-unlock` with its device token. The server goes `idle`, `rev` is bumped, and the session is finished in the log. The dashboard shows "unlocked on the TV with the parent code".
+- If the TV is offline, it queues the call and sends it on reconnect.
+- **Trade-off:** the device token gets a second door (code-unlock, as well as reading state). The token lives in app-private storage, which can't be read without adb, so the kids can't use it. The code stays the real gate. The middleware test grows to cover exactly these two doors.
+
+Workaround until then: press 🔓 UNLOCK on the dashboard after using the code.
+
+### Commit 39: deployed and smoke-tested on the front-room TV (2026-11-28, 20:35–20:48)
+
+- **Server:** `FRONT_ROOM_TV_TOKEN` was generated on doylestonex itself (48 hex chars, `.env` backed up first, never printed). onoffapi was deployed from `feature/tv-screentime`, health green. Live checks:
+  - the token is never in the machine JSON;
+  - a wrong token gets 401, the right token reads the state;
+  - the token on `/tv/unlock` gets **401**, and on `/machines` gets **401**.
+- **TV:** `make install` then `make provision` (token read over ssh). `TvService` runs in the foreground, and the server saw `last_seen` advancing every ~5–10 s.
+- **With Jon at the TV:**
+  - A 70 s countdown over live playback. The box is bigger and the caption legible, it moves in 10 s steps, turns yellow and pulses at 1:00, and goes amber at 0:30. The video kept playing ✅
+  - The lock at 0:00 stopped the video. Back and Home were blocked, and the parent code dismissed it ✅ (TV log: `parent code entered…`). The session log recorded the 70 s and 10 s sessions as completed.
+  - **Power cut:** a 10 min countdown, then the Thomson box unplugged. The dashboard showed `📴 not checking in (last 20:45)` with the server countdown still running. On power-up the **box came back by itself**, and the server showed `online` again with 418 s left ✅ **adb couldn't reconnect** (`Connection refused`, because wireless debugging's port was gone after the reboot), and the app didn't need it. That's the point of the design.
+- **Findings:**
+  1. The parent code doesn't update the dashboard (logged above, with the fix proposed).
+  2. **On Jon's phone the TV card overflows the right edge.** ＋15 MIN, UNLOCK and the countdown box are clipped (large-text setting; my 390px headless render fitted). Fix: let the action rows and the timer row wrap (`flex-wrap`, `min-width: 0`). Planned with the bedtime UI in Commit 41.
+
+### Commit 44: final smoke test (2026-11-28, 21:13–21:40), passed
+
+- **`TV_PARENT_CODE`**: copied from COUNT-US-DOWN on the TV and written straight into doylestonex's `.env`, never shown. COUNT-US-DOWN had no saved code (`run-as` worked, and there was no `lock.xml`), so it's the default. The TV receives `parent_code` and dashboard reads don't.
+- **Check 1, code → dashboard ✅**: the TV logged `parent code entered` and `code-unlock reported: HTTP 200`. The card showed No limit and "Unlocked with the code on the TV".
+- **Check 2, bedtime ✅** (after the Commit 46 fix): Save gave `locked · bedtime` with the override cleared and the TV lock showing. UNLOCK gave `idle` with an override until 18:30 tomorrow, and the lock left the TV. ⚠️ Run by me via the API: someone had Beeb open on the "Me" profile (browsing, not playing) and was locked out for about 17 s. I should have checked the screen first.
+- **Check 3, Until ✅**: a countdown to 21:19 (109 s) started and ran on the TV.
+- **Fade-in ✅** (Commits 48–51): a 1 h timer shows the box at ~15%. A 4 min timer is at full strength and pulsing (5:00 to 3:00 window).
+- **Follow-up idea:** the bedtime lock says "Screen time is up". It could say "It's bedtime · see you at 05:30" (the reason is already in the reply).
+
+### Commit plan tracker
+
+Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-screentime`.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | `d16d32d` | ✅ |
+| 32 | onoffapi | 🟢 | feat: tvStore | `2829d72` | ✅ |
+| 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | `71a0ae5` | ✅ |
+| 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | `2d30b84` | ✅ |
+| 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | `82b149e` | ✅ |
+| 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher, GNOME look (10 s steps, pulse windows, colours, size) | `4eb14c9` (tv) | ✅ |
+| 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | `f7bbffc` (tv) | ✅ |
+| 38 | tv app | — | devex: `make provision`, README, CI | `99c8866` (tv) | ✅ |
+| 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | deployed 20:35 | ✅ |
+| 40 | onoffapi | 🔴 | test: bedtime (Europe/London, spans midnight, BST, off by default), morning override, `rev`, `parent_code` to the TV only, `PUT /tv/bedtime`, `POST /tv/code-unlock` (device token) | `0a6bb6e` | ✅ |
+| 41 | onoffapi | 🟢 | feat: all of 40; card: bedtime controls, LOCK NOW **removed** (a 1 s timer locks; `/tv/lock` endpoint kept), ■ STOP TIMER / 🔓 UNLOCK by state in its place, 🌙 bedtime + "unlocked with the code on the TV", phone wrap fix | `4a04b1e` | ✅ |
+| 42 | tv app | 🔴 | test: code-unlock report — sent on code entry, queued while offline, sent once on reconnect | `63f41b5` (tv) | ✅ |
+| 43 | tv app | 🟢 | feat: TvService reports code-unlocks to `POST /tv/code-unlock` | `4cc125d` (tv) | ✅ |
+| 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | smoke 21:40 | ✅ |
+| 45 | onoffapi | — | feat(ui): "Until HH:MM ▶" replaces the 2h/3h presets: a 24-hour end time becomes a countdown (e.g. 08:30 at 07:00 → 90m); tomorrow if passed; correct across clock changes | `a245946` | ✅ |
+| 46 | onoffapi | 🔴🟢 | fix: saving bedtime clears the override so it applies tonight (Commit 44 finding) | `a97e685` → `b60c62a` | ✅ |
+| 47 | onoffapi | — | feat(ui): TV card on a two-column grid (equal-height controls), bedtime in a collapsed `<details>` with a one-line summary, short one-per-line notes ("Bedtime paused until 18:30 tomorrow"), IP line dropped for TVs (Jon: "wonky… doesn't adhere to a grid… text is clumsy") | `b801afe` | ✅ |
+| 48 | onoffapi | 🔴 | test: `total_secs` follows START and ＋time | `5a78979` | ✅ |
+| 49 | onoffapi | 🟢 | feat: `total_secs` in the TV reply | `9fe6787` | ✅ |
+| 50 | tv app | 🔴 | test: box fades from 15% to full at 5:00 left, relative to the timer's length | `8eda1ca` (tv) | ✅ |
+| 51 | tv app | 🟢 | feat: fade-in via `TimerStyle.opacity`, in the label's 10 s steps | `7a71005` (tv) | ✅ |
+
+### Commit 35 — TV card on the dashboard
+
+**What you learn:** a card that's driven by **someone else's polling**. The dashboard never talks to the TV. It writes state to the server and reads it back, and the 🟢 online dot comes from the TV's own polls (`last_seen`), not from ping. The countdown ticks locally between 5 s syncs, the same pattern as the screentime panel.
+
+```js
+if (m.has_tv_screentime) { startTVPoll(m.id); return; }   // no SSH, no ping for TVs
+...
+online.textContent = s.online ? '🟢 online' : `📴 not checking in (last ${t})`;
+```
+
+Checked against the real Go server running locally (not stubs):
+- START 1h, then ＋15m, gave 75 min (`01:14:54` on the card).
+- A device-token poll turned the dot 🟢. The device token on `/tv/unlock` was refused with **401** through the real middleware.
+- The session log showed one running session planned at 75 min.
+- The locked state renders at 390px.
+
+Fix made during this check: the action buttons are uppercased, so "＋15m" showed as "＋15M", which reads like megabytes. It's now "＋15 MIN".
+
+### Commit 31 🔴 — tvStore tests
+
+**What you learn:** writing a state machine as a pure value plus transitions makes every rule a three-line test. `get` takes `now`, so "an hour later" is just `t0.Add(time.Hour)`, and the tests never sleep.
+
+```go
+func TestTVStore_ExpiredCountdownReadsAsLocked(t *testing.T) {
+	s := newTVStore("")
+	s.start("front-room-tv", 30*time.Minute, t0)
+
+	got := s.get("front-room-tv", t0.Add(31*time.Minute))
+	if got.State != "locked" {
+		t.Fatalf("want locked after the countdown ends, got %q", got.State)
+	}
+}
+```
+
+### Commit 32 🟢 — tvStore
+
+**What you learn:** the lazy transition. `get` doesn't just report state, it *settles* it. An overdue `counting` is rewritten to `locked` and saved, so the next reader (and a restart) sees the same answer. There's no background goroutine, so there's nothing to leak or race.
+
+```go
+func (s *tvStore) get(id string, now time.Time) tvView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settle(id, now).view(now)
+}
+
+// settle is shared with add(): ＋time on an expired countdown must see "locked",
+// not a stale "counting", so it starts a fresh countdown instead of extending one in the past.
+func (s *tvStore) settle(id string, now time.Time) tvState {
+	st := s.states[id]
+	if st.State == "counting" && st.EndsAt != nil && !now.Before(*st.EndsAt) {
+		st = tvState{State: "locked"}
+		s.states[id] = st
+		s.save()
+	}
+	return st
+}
+```
+
+---
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

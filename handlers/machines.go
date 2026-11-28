@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/jonwhittlestone/tools-onoffapi/models"
 )
@@ -12,6 +13,9 @@ type MachineHandler struct {
 	store           *models.Store
 	screentimeStore *screentimeStore
 	sessionLog      *sessionLog
+	tvStore         *tvStore
+	tvSeen          *heartbeats
+	now             func() time.Time // injectable clock (bedtime tests)
 	networkMode     *models.NetworkModeStore
 }
 
@@ -21,6 +25,9 @@ func NewMachineHandler(store *models.Store) *MachineHandler {
 		store:           store,
 		screentimeStore: newScreentimeStore("/app/data/screentime.json"),
 		sessionLog:      newSessionLog("/app/data/screentime-sessions.json"),
+		tvStore:         newTVStore("/app/data/tv-state.json"),
+		tvSeen:          newHeartbeats(),
+		now:             time.Now,
 		networkMode:     models.NewNetworkModeStore(),
 	}
 }
@@ -41,6 +48,13 @@ func (h *MachineHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /machines/{id}/screentime", h.stopScreentime)
 	mux.HandleFunc("GET /machines/{id}/screentime/log", h.getSessionLog)
 	mux.HandleFunc("GET /machines/{id}/screentime/log.csv", h.getSessionLogCSV)
+	mux.HandleFunc("GET /machines/{id}/tv/state", h.getTVState)
+	mux.HandleFunc("POST /machines/{id}/tv/start", h.startTV)
+	mux.HandleFunc("POST /machines/{id}/tv/add", h.addTV)
+	mux.HandleFunc("POST /machines/{id}/tv/lock", h.lockTV)
+	mux.HandleFunc("POST /machines/{id}/tv/unlock", h.unlockTV)
+	mux.HandleFunc("POST /machines/{id}/tv/code-unlock", h.codeUnlockTV)
+	mux.HandleFunc("PUT /machines/{id}/tv/bedtime", h.setTVBedtime)
 	mux.HandleFunc("POST /machines/{id}/password", h.setPassword)
 	mux.HandleFunc("POST /machines/{id}/unlock-screen", h.unlockScreen)
 	mux.HandleFunc("POST /machines/{id}/lock-screen", h.lockScreen)

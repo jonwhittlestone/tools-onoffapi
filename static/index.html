@@ -253,9 +253,10 @@
             document.getElementById('machines').innerHTML = machines.map(m => `
                 <div class="machine">
                     <h2>${m.name}</h2>
-                    ${effectiveIPLine(m)}
+                    ${m.has_tv_screentime ? '' : effectiveIPLine(m)}
                     ${m.mac ? `<p><strong>MAC:</strong> ${m.mac}</p>` : ''}
                     ${m.notes ? `<p>${m.notes}</p>` : ''}
+                    ${m.has_tv_screentime ? tvPanel(m.id, m.has_session_log) : `
                     <div class="machine-actions">
                         ${m.hide_wake ? '' : `<button data-cmd="wake" onclick="action('${m.id}','wake',this)">☀️ WAKE</button>`}
                         ${m.hide_suspend ? '' : `<button data-cmd="suspend" onclick="action('${m.id}','suspend',this)">💤 SUSPEND</button>`}
@@ -269,10 +270,12 @@
                         <span class="status" id="status-${m.id}"></span>
                     </div>
                     ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m)) : ''}
-                    ${m.has_volume ? volumePanel(m.id) : ''}
+                    ${m.has_volume ? volumePanel(m.id) : ''}`}
                 </div>
             `).join('');
             machines.forEach(m => {
+                // TVs have no SSH or ping: their card is driven by /tv/state polls instead.
+                if (m.has_tv_screentime) { startTVPoll(m.id); return; }
                 pollState(m.id);
                 screentimeUsersByMachine[m.id] = allScreentimeUsers(m);
                 if (m.has_screentime) {
@@ -631,6 +634,206 @@
                 }
             } else if (apiKey) {
                 showApp();
+            }
+        }
+
+        // --- TV screen time (Feature 8) ---
+        // The TV polls the server for its state; this card writes that state and
+        // shows it back. "Online" = the TV itself polled in the last 15 s.
+        // Controls stay enabled when the TV is offline: it picks the change up on
+        // its next poll (e.g. unlocking for the morning before it's switched on).
+
+        const tvPolls = {};
+
+        function tvPanel(id, hasSessionLog) {
+            // Two-column grid; every control the same height. Bedtime is rarely
+            // edited, so it lives in a collapsed <details>.
+            return `
+            <div class="tv-panel">
+                <div class="tv-head">
+                    <h3>TV screen time</h3>
+                    <span class="tv-online" id="tv-online-${id}">…</span>
+                </div>
+                <div class="st-timer-display tv-display">
+                    <span class="st-countdown" id="tv-countdown-${id}">…</span>
+                    <span class="st-label" id="tv-label-${id}">checking</span>
+                </div>
+                <ul class="tv-notes" id="tv-notes-${id}"></ul>
+                <div class="tv-grid">
+                    <div class="tv-chips">
+                        ${['30m', '1h'].map(d => `<button class="tv-chip" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                    </div>
+                    <input class="tv-field" type="text" id="tv-duration-${id}" value="1h" aria-label="Duration, e.g. 1h30m">
+                    <button class="tv-btn" onclick="tvAction('${id}', 'start', true)">▶ Start</button>
+                    ${/* Absolute end time, 24-hour (plain text, so not the phone's 12h format). */ ''}
+                    <input class="tv-field" type="text" id="tv-until-${id}" inputmode="numeric" maxlength="5"
+                           placeholder="Until 08:30" aria-label="Until (24-hour)" autocomplete="off"
+                           oninput="tvUntilPreview('${id}')">
+                    <button class="tv-btn" onclick="tvStartUntil('${id}')">▶ Start until</button>
+                    <span class="tv-hint" id="tv-until-preview-${id}"></span>
+                    <button class="tv-btn" onclick="tvAction('${id}', 'add', '15m')">＋15 min</button>
+                    ${/* One button, label by state; both are /tv/unlock. No LOCK NOW: a 1s timer locks. */ ''}
+                    <button class="tv-btn" id="tv-stop-${id}" onclick="tvAction('${id}', 'unlock')" disabled>■ Stop timer</button>
+                </div>
+                <details class="tv-bedtime">
+                    <summary id="tv-bed-summary-${id}">🌙 Bedtime</summary>
+                    <div class="tv-grid">
+                        <label class="tv-label">Starts<input class="tv-field" type="time" id="tv-bed-start-${id}" value="18:30"></label>
+                        <label class="tv-label">Ends<input class="tv-field" type="time" id="tv-bed-end-${id}" value="05:30"></label>
+                        <label class="tv-check"><input type="checkbox" id="tv-bed-on-${id}"> On</label>
+                        <button class="tv-btn" onclick="tvSaveBedtime('${id}')">Save</button>
+                    </div>
+                </details>
+                ${hasSessionLog ? `<button class="tv-btn tv-wide unlock-btn" onclick="openSessionLog('${id}')">📜 Session log</button>` : ''}
+                <span class="status" id="tv-status-${id}"></span>
+            </div>`;
+        }
+
+        function tvRender(id, s) {
+            const count = document.getElementById('tv-countdown-' + id);
+            const label = document.getElementById('tv-label-' + id);
+            const online = document.getElementById('tv-online-' + id);
+            if (!count) return;
+            const p = tvPolls[id];
+            const hhmm = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            const day = iso => new Date(iso).toDateString() === new Date().toDateString() ? '' : ' tomorrow';
+            count.classList.toggle('tv-word', s.state !== 'counting'); // words, at a size that fits a phone
+            if (s.state === 'counting') {
+                p.remaining = s.remaining_secs;
+                count.textContent = fmtSecs(p.remaining);
+                label.textContent = 'screen time remaining';
+            } else if (s.reason === 'bedtime') {
+                p.remaining = null;
+                count.textContent = '🌙 Bedtime';
+                label.textContent = `until ${s.bedtime.end}`;
+            } else {
+                p.remaining = null;
+                count.textContent = s.state === 'locked' ? '🔒 Locked' : 'No limit';
+                label.textContent = s.state === 'locked' ? 'time is up' : 'nothing running';
+            }
+            // One button: Stop timer while counting, Unlock while locked, disabled when idle.
+            const stop = document.getElementById('tv-stop-' + id);
+            stop.textContent = s.state === 'counting' ? '■ Stop timer' : '🔓 Unlock';
+            stop.disabled = s.state === 'idle';
+            // Short notes, one per line.
+            const notes = [];
+            if (s.code_unlocked_at) notes.push(`🔓 Unlocked with the code on the TV · ${hhmm(s.code_unlocked_at)}`);
+            if (s.override_until && s.bedtime && s.bedtime.enabled) notes.push(`🌙 Bedtime paused until ${hhmm(s.override_until)}${day(s.override_until)}`);
+            document.getElementById('tv-notes-' + id).innerHTML = notes.map(n => `<li>${n}</li>`).join('');
+            // Bedtime: summary always current; fields filled from the server once (so typing isn't overwritten).
+            const summary = document.getElementById('tv-bed-summary-' + id);
+            summary.textContent = s.bedtime
+                ? `🌙 Bedtime · ${s.bedtime.start} → ${s.bedtime.end} · ${s.bedtime.enabled ? 'on' : 'off'}`
+                : '🌙 Bedtime · not set';
+            if (s.bedtime && !p.bedFilled) {
+                document.getElementById('tv-bed-start-' + id).value = s.bedtime.start;
+                document.getElementById('tv-bed-end-' + id).value = s.bedtime.end;
+                document.getElementById('tv-bed-on-' + id).checked = s.bedtime.enabled;
+                p.bedFilled = true;
+            }
+            if (s.online) {
+                online.textContent = '🟢 online';
+            } else if (s.last_seen) {
+                online.textContent = `📴 not checking in · last ${hhmm(s.last_seen)}`;
+            } else {
+                online.textContent = '📴 not checking in';
+            }
+        }
+
+        async function tvSync(id) {
+            try {
+                const res = await fetch(`./machines/${id}/tv/state`, { headers: { 'X-API-Key': apiKey } });
+                if (res.ok) tvRender(id, await res.json());
+            } catch (e) { /* keep the last view; next sync retries */ }
+        }
+
+        function startTVPoll(id) {
+            if (tvPolls[id]) { clearInterval(tvPolls[id].syncId); clearInterval(tvPolls[id].tickId); }
+            const p = tvPolls[id] = { remaining: null };
+            // Tick locally between 5 s syncs so the countdown moves every second.
+            p.tickId = setInterval(() => {
+                if (p.remaining == null) return;
+                p.remaining = Math.max(0, p.remaining - 1);
+                const el = document.getElementById('tv-countdown-' + id);
+                if (el) el.textContent = fmtSecs(p.remaining);
+                if (p.remaining === 0) tvSync(id); // server settles it to locked
+            }, 1000);
+            p.syncId = setInterval(() => tvSync(id), 5000);
+            tvSync(id);
+        }
+
+        // "08:30" / "0830" → seconds from now until that time on the phone's clock (London),
+        // tomorrow if it's already passed today. null if it isn't a valid 24-hour time.
+        function tvUntilSecs(text, now = new Date()) {
+            const m = /^([01]\d|2[0-3]):?([0-5]\d)$/.exec(text.trim());
+            if (!m) return null;
+            const target = new Date(now);
+            target.setHours(Number(m[1]), Number(m[2]), 0, 0);
+            if (target <= now) target.setDate(target.getDate() + 1);
+            return Math.round((target - now) / 1000);
+        }
+
+        function tvUntilPreview(id) {
+            const text = document.getElementById('tv-until-' + id).value;
+            const secs = tvUntilSecs(text);
+            document.getElementById('tv-until-preview-' + id).textContent =
+                secs == null ? (text.trim() ? '24-hour, e.g. 08:30' : '') : `→ ${fmtDur(secs)}`;
+        }
+
+        function tvStartUntil(id) {
+            const text = document.getElementById('tv-until-' + id).value;
+            const secs = tvUntilSecs(text);
+            if (secs == null) {
+                document.getElementById('tv-status-' + id).textContent = 'Enter a 24-hour time, e.g. 08:30';
+                return;
+            }
+            tvAction(id, 'start', secs + 's');
+        }
+
+        async function tvSaveBedtime(id) {
+            const status = document.getElementById('tv-status-' + id);
+            const body = {
+                start: document.getElementById('tv-bed-start-' + id).value,
+                end: document.getElementById('tv-bed-end-' + id).value,
+                enabled: document.getElementById('tv-bed-on-' + id).checked,
+            };
+            try {
+                const res = await fetch(`./machines/${id}/tv/bedtime`, {
+                    method: 'PUT',
+                    headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const data = await res.json().catch(() => ({}));
+                status.textContent = res.ok
+                    ? `Bedtime ${body.enabled ? `on, ${body.start} → ${body.end}` : 'off'} — the TV follows within ~5 s`
+                    : 'Error: ' + (data.error || res.status);
+                tvPolls[id].bedFilled = false; // show what the server saved
+                tvSync(id);
+            } catch (e) {
+                status.textContent = 'Network error';
+            }
+        }
+
+        // action: start | add | lock | unlock. duration: true = read the input, a string = fixed (＋15m).
+        async function tvAction(id, action, duration) {
+            const status = document.getElementById('tv-status-' + id);
+            const opts = { method: 'POST', headers: { 'X-API-Key': apiKey } };
+            if (duration) {
+                const d = duration === true ? document.getElementById('tv-duration-' + id).value.trim() : duration;
+                if (!d) { status.textContent = 'Enter a duration first'; return; }
+                opts.headers['Content-Type'] = 'application/json';
+                opts.body = JSON.stringify({ duration: d });
+            }
+            status.textContent = '…';
+            try {
+                const res = await fetch(`./machines/${id}/tv/${action}`, opts);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) { status.textContent = 'Error: ' + (data.error || res.status); return; }
+                status.textContent = { start: 'Started', add: 'Added 15m', lock: 'Locked', unlock: 'Stopped / unlocked' }[action]
+                    + ' — the TV follows within ~5 s';
+                tvSync(id);
+            } catch (e) {
+                status.textContent = 'Network error';
             }
         }
 

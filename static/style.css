@@ -114,3 +114,29 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
     :root:not([data-theme="light"]) .sl-stopped .sl-outcome { color: #fbbf24; }
     :root:not([data-theme="light"]) .sl-running .sl-outcome { color: #60a5fa; }
 }
+
+/* TV screen time card (Feature 8): a two-column grid, every control the same height. */
+.tv-panel { --tv-h: 2.75rem; display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.5rem; }
+.tv-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.25rem 0.75rem; }
+.tv-head h3 { margin: 0; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.tv-online { font-size: 0.85rem; color: var(--muted); }
+.tv-display { margin: 0; flex-wrap: wrap; row-gap: 0.25rem; }
+.tv-display .st-countdown { font-size: clamp(1.6rem, 10vw, 2.4rem); }
+.st-countdown.tv-word { font-size: 1.6rem; }
+.tv-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.9rem; color: var(--muted); }
+.tv-notes:empty { display: none; }
+.tv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; align-items: stretch; }
+.tv-chips { grid-column: 1 / -1; display: flex; gap: 0.5rem; align-items: center; }
+.tv-chip { margin: 0; padding: 0 1rem; height: 2.25rem; font-size: 0.95rem; }
+.tv-field { box-sizing: border-box; width: 100%; height: auto; min-height: var(--tv-h); padding: 0 0.75rem; font-size: 1rem; font-variant-numeric: tabular-nums;
+            background: var(--bg); color: var(--fg); border: 1px solid var(--card-border); border-radius: 4px; }
+[data-theme="dark"] .tv-field { color-scheme: dark; }
+.tv-btn { box-sizing: border-box; width: 100%; min-height: var(--tv-h); margin: 0; padding: 0.4rem 0.75rem; font-size: 1rem; }
+.tv-wide { grid-column: 1 / -1; }
+.tv-hint { grid-column: 1 / -1; margin-top: -0.25rem; font-size: 0.85rem; color: var(--muted); }
+.tv-hint:empty { display: none; }
+.tv-bedtime { border: 1px solid var(--card-border); border-radius: 6px; padding: 0 0.75rem; }
+.tv-bedtime summary { cursor: pointer; padding: 0.7rem 0; font-size: 0.95rem; }
+.tv-bedtime[open] { padding-bottom: 0.75rem; }
+.tv-label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--muted); }
+.tv-check { display: flex; align-items: center; gap: 0.5rem; height: var(--tv-h); font-size: 1rem; }

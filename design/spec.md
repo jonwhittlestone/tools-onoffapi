@@ -2603,7 +2603,7 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 |---|------|-----|--------|-----|--------|
 | 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | `d16d32d` | ✅ |
 | 32 | onoffapi | 🟢 | feat: tvStore | `2829d72` | ✅ |
-| 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | | ⬜ |
+| 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | `71a0ae5` | ✅ |
 | 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | | ⬜ |
 | 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | | ⬜ |
 | 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher | | ⬜ |

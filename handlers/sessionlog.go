@@ -96,6 +96,21 @@ func (l *sessionLog) finish(machine, user string, at time.Time) {
 	}
 }
 
+// extend adds secs to the planned length of the most recent running session
+// for (machine, user) — a TV's ＋time. No-op when nothing is running.
+func (l *sessionLog) extend(machine, user string, secs int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := len(l.entries) - 1; i >= 0; i-- {
+		e := &l.entries[i]
+		if e.Machine == machine && e.User == user && e.Outcome == "running" {
+			e.PlannedSecs += secs
+			l.save()
+			return
+		}
+	}
+}
+
 // list returns (machine, user)'s sessions that started within [from, to),
 // newest first. A zero from or to means unbounded on that side.
 func (l *sessionLog) list(machine, user string, from, to, now time.Time) []sessionEntry {

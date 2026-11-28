@@ -46,6 +46,13 @@ type Machine struct {
 	// history modal). The backend logs every machine's sessions regardless —
 	// this only gates the UI.
 	HasSessionLog bool `json:"has_session_log,omitempty"`
+	// HasTVScreentime marks a Google TV running the onoffapi TV app (Feature 8).
+	// The TV polls GET /machines/{id}/tv/state; it has no SSH, so the card shows
+	// TV controls instead of the SSH-only buttons.
+	HasTVScreentime bool `json:"has_tv_screentime,omitempty"`
+	// DeviceToken is the TV's own secret for GET /tv/state only (from .env).
+	// json:"-" — never serialised, never accepted from a request body.
+	DeviceToken string `json:"-"`
 	// HasScopedPasswordSet gates password-set access for machines whose
 	// SSHUser has no general sudo (e.g. maker on doylestone440 — see
 	// IsAdmin doc comment below). Instead of `sudo -S chpasswd` (which
@@ -194,6 +201,20 @@ func NewStore() *Store {
 		SSHKeyPath:  "/home/admin/.ssh/id_onoffapi_madebyjon",
 		Notes:       "Jon's development machine. First Lenovo! T440s.",
 		HideWake:    true,
+	})
+	// front-room-tv: Thomson 240G Google TV (Android 14), mostly Alice's.
+	// No SSH — the onoffapi TV app polls GET /tv/state with its own token
+	// (FRONT_ROOM_TV_TOKEN in .env). See design/spec.md Feature 8.
+	s.Create(Machine{
+		ID:              "front-room-tv",
+		Name:            "front-room-tv",
+		IP:              "192.168.0.182",
+		Notes:           "Front room Google TV. Screen time set from here; the TV follows within ~5 s.",
+		HideWake:        true,
+		HideSuspend:     true,
+		HasTVScreentime: true,
+		HasSessionLog:   true,
+		DeviceToken:     os.Getenv("FRONT_ROOM_TV_TOKEN"),
 	})
 	return s
 }

@@ -47,7 +47,7 @@ func TestGetAll_OrderSurvivesDelete(t *testing.T) {
 func TestNewStore_SeedOrder(t *testing.T) {
 	s := NewStore()
 	got := s.GetAll()
-	want := []string{"doylestone02", "blackpants", "joseph-laptop", "doylestone440", "madebyjon"}
+	want := []string{"doylestone02", "blackpants", "joseph-laptop", "doylestone440", "madebyjon", "front-room-tv"}
 	if len(got) != len(want) {
 		t.Fatalf("expected %d seeded machines, got %d", len(want), len(got))
 	}

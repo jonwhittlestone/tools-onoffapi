@@ -2541,6 +2541,91 @@ The 📜 LOG button sits in the existing `.screentime-actions` row and only rend
 
 ---
 
+## Feature 8 — TV screen time from the dashboard (Google TV, v0.1)
+
+> Can onoffapi control the countdown and locking of not just (linux) machines but TVs? Today Projectivy (the launcher) plus Screen Usage (formerly TV Usage) do this, but the time limit has to be set on the TV with a code. We want to control the time from a web browser, from the same dashboard as the machines.
+
+The full investigation, the PoC on the front-room TV (YouTube, Beeb and Plex all passed), and Jon's decisions are in the Obsidian note `26-onoffapi/main.md` → "Feature: TV screen time from the dashboard". This section is the build plan for the onoffapi side.
+
+### How it works
+
+The TV **pulls** its state. It has no SSH, and adb doesn't survive a reboot, so the TV app polls `GET /machines/{id}/tv/state` every 5 s over the public HTTPS URL. The server is the single source of truth. That means reboots and power cuts don't reset anything, and wireless debugging is only needed to install the app.
+
+```
+ dashboard ── POST /tv/start|add|lock|unlock ──► tvStore (state, ends_at) ── /app/data/tv-state.json
+                                                     ▲
+ TV app ───── GET /tv/state (X-Device-Token, 5 s) ───┘  → {"state":"counting","remaining_secs":…}
+```
+
+States:
+- `idle`: nothing on screen.
+- `counting`: corner box. The TV ticks locally between polls and locks at zero by itself.
+- `locked`: full-screen lock and media paused.
+
+### Decisions (2026-11-28)
+
+- **A TV is a `Machine`** with a new `HasTVScreentime` flag, not a new top-level type. It gets the card, ordering, the session log and the online indicator for free. Its card hides the SSH-only buttons.
+- **The state machine is pure and takes `now` as a parameter**, the same pattern as the session log. An overdue `counting` resolves to `locked` when read, so nothing has to run on a timer.
+- **＋time while locked unlocks into a new countdown.** "A parent can add more time" is what the lock screen says, so ＋15m on a locked TV gives 15 minutes.
+- **Device token:** the TV sends `X-Device-Token`, which is accepted **only** on its own `GET /tv/state`. The secret lives in `.env` (`FRONT_ROOM_TV_TOKEN`) and is never committed. A token pulled off the TV can't wake, shut down or unlock anything. It's checked in constant time (`crypto/subtle`).
+- **Heartbeat:** every poll records `last_seen`, kept in memory only. The card shows 🟢 online if a poll arrived in the last 15 s. There's nothing to ping or SSH.
+- **Sessions** go into the existing Feature 7 session log (`start` on START, `finish` on UNLOCK and LOCK NOW), so 📜 SESSION LOG and CSV work for the TV unchanged.
+- **Bedtime window (Commits 40–41):** during configured hours the state is `locked`, unless a parent unlocked tonight. This replaces Screen Usage's bedtime password on Kids streams. Screen Usage keeps its Netflix Sunday-only rule.
+
+### Commit plan tracker
+
+Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-screentime`.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | | ⬜ |
+| 32 | onoffapi | 🟢 | feat: tvStore | | ⬜ |
+| 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | | ⬜ |
+| 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | | ⬜ |
+| 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | | ⬜ |
+| 36 | tv app | 🔴 | test: `TvState` parsing and decisions | | ⬜ |
+| 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff) + `BootReceiver` | | ⬜ |
+| 38 | tv app | — | devex: `make provision`, README, CI | | ⬜ |
+| 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | | ⬜ |
+| 40 | onoffapi | 🔴 | test: bedtime window | | ⬜ |
+| 41 | onoffapi | 🟢 | feat: bedtime window + shown on the TV card | | ⬜ |
+
+### Commit 31 🔴 — tvStore tests
+
+**What you learn:** writing a state machine as a pure value plus transitions makes every rule a three-line test. `get` takes `now`, so "an hour later" is just `t0.Add(time.Hour)`, and the tests never sleep.
+
+```go
+func TestTVStore_ExpiredCountdownReadsAsLocked(t *testing.T) {
+	s := newTVStore("")
+	s.start("front-room-tv", 30*time.Minute, t0)
+
+	got := s.get("front-room-tv", t0.Add(31*time.Minute))
+	if got.State != "locked" {
+		t.Fatalf("want locked after the countdown ends, got %q", got.State)
+	}
+}
+```
+
+### Commit 32 🟢 — tvStore
+
+**What you learn:** the lazy transition. `get` doesn't just report state, it *settles* it. An overdue `counting` is rewritten to `locked` and saved, so the next reader (and a restart) sees the same answer. There's no background goroutine, so there's nothing to leak or race.
+
+```go
+func (s *tvStore) get(id string, now time.Time) tvView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.states[id]
+	if st.State == "counting" && !now.Before(*st.EndsAt) {
+		st = tvState{State: "locked"}
+		s.states[id] = st
+		s.save()
+	}
+	return st.view(now)
+}
+```
+
+---
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

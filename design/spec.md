@@ -2369,7 +2369,7 @@ Branch: `feature/screentime-session-log`
 
 | # | TDD | Commit | SHA | Status |
 |---|-----|--------|-----|--------|
-| 23 | 🔴 | test: session log store (record, finish, lazy-complete, date window, prune, persist) | | ⬜ |
+| 23 | 🔴 | test: session log store (record, finish, lazy-complete, date window, prune, persist) | `9b11470` | ✅ |
 | 24 | 🟢 | feat: session log store | | ⬜ |
 | 25 | 🔴 | test: `GET /machines/{id}/screentime/log` (incl. `from`/`to` filter) + start/stop wiring | | ⬜ |
 | 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | | ⬜ |

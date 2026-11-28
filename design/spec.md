@@ -2372,7 +2372,7 @@ Branch: `feature/screentime-session-log`
 | 23 | 🔴 | test: session log store (record, finish, lazy-complete, date window, prune, persist) | `9b11470` | ✅ |
 | 24 | 🟢 | feat: session log store | `914c21b` | ✅ |
 | 25 | 🔴 | test: `GET /machines/{id}/screentime/log` (incl. `from`/`to` filter) + start/stop wiring | `595fe5c` | ✅ |
-| 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | | ⬜ |
+| 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | `5e86593` | ✅ |
 | 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | | ⬜ |
 | 28 | 🟢 | feat: CSV export endpoint | | ⬜ |
 | 29 | — | feat(ui): 📜 LOG button + `<dialog>` modal grouped by day, date range search, ⬇ CSV | | ⬜ |

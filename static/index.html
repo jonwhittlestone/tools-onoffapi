@@ -253,7 +253,7 @@
             document.getElementById('machines').innerHTML = machines.map(m => `
                 <div class="machine">
                     <h2>${m.name}</h2>
-                    ${effectiveIPLine(m)}
+                    ${m.has_tv_screentime ? '' : effectiveIPLine(m)}
                     ${m.mac ? `<p><strong>MAC:</strong> ${m.mac}</p>` : ''}
                     ${m.notes ? `<p>${m.notes}</p>` : ''}
                     ${m.has_tv_screentime ? tvPanel(m.id, m.has_session_log) : `
@@ -646,48 +646,45 @@
         const tvPolls = {};
 
         function tvPanel(id, hasSessionLog) {
+            // Two-column grid; every control the same height. Bedtime is rarely
+            // edited, so it lives in a collapsed <details>.
             return `
-            <div class="screentime-panel tv-panel">
-                <h3>TV screen time <span class="state-indicator tv-online" id="tv-online-${id}">…</span></h3>
-                <div class="st-timer-display" id="tv-display-${id}">
+            <div class="tv-panel">
+                <div class="tv-head">
+                    <h3>TV screen time</h3>
+                    <span class="tv-online" id="tv-online-${id}">…</span>
+                </div>
+                <div class="st-timer-display tv-display">
                     <span class="st-countdown" id="tv-countdown-${id}">…</span>
                     <span class="st-label" id="tv-label-${id}">checking</span>
                 </div>
-                <div class="screentime-presets">
-                    <span>Quick:</span>
-                    ${['30m', '1h'].map(d => `<button class="preset-btn" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                <ul class="tv-notes" id="tv-notes-${id}"></ul>
+                <div class="tv-grid">
+                    <div class="tv-chips">
+                        ${['30m', '1h'].map(d => `<button class="tv-chip" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                    </div>
+                    <input class="tv-field" type="text" id="tv-duration-${id}" value="1h" aria-label="Duration, e.g. 1h30m">
+                    <button class="tv-btn" onclick="tvAction('${id}', 'start', true)">▶ Start</button>
+                    ${/* Absolute end time, 24-hour (plain text, so not the phone's 12h format). */ ''}
+                    <input class="tv-field" type="text" id="tv-until-${id}" inputmode="numeric" maxlength="5"
+                           placeholder="Until 08:30" aria-label="Until (24-hour)" autocomplete="off"
+                           oninput="tvUntilPreview('${id}')">
+                    <button class="tv-btn" onclick="tvStartUntil('${id}')">▶ Start until</button>
+                    <span class="tv-hint" id="tv-until-preview-${id}"></span>
+                    <button class="tv-btn" onclick="tvAction('${id}', 'add', '15m')">＋15 min</button>
+                    ${/* One button, label by state; both are /tv/unlock. No LOCK NOW: a 1s timer locks. */ ''}
+                    <button class="tv-btn" id="tv-stop-${id}" onclick="tvAction('${id}', 'unlock')" disabled>■ Stop timer</button>
                 </div>
-                <div class="tv-until">
-                    ${/* Absolute end time, 24-hour, e.g. 08:30 at 07:00 → a 90m countdown.
-                         Plain text (not type=time) so it's 24-hour whatever the phone's locale. */ ''}
-                    <label for="tv-until-${id}">Until</label>
-                    <input type="text" id="tv-until-${id}" inputmode="numeric" maxlength="5" placeholder="08:30"
-                           autocomplete="off" oninput="tvUntilPreview('${id}')">
-                    <button class="preset-btn" onclick="tvStartUntil('${id}')">▶</button>
-                    <span class="tv-until-preview" id="tv-until-preview-${id}"></span>
-                </div>
-                <div class="screentime-inputs">
-                    <input type="text" id="tv-duration-${id}" placeholder="e.g. 1h30m" value="1h">
-                </div>
-                <div class="screentime-actions">
-                    <button onclick="tvAction('${id}', 'start', true)">▶ START</button>
-                    <button onclick="tvAction('${id}', 'add', '15m')">＋15 MIN</button>
-                </div>
-                <div class="screentime-actions">
-                    ${/* One button, label by state: STOP TIMER while counting, UNLOCK while
-                         locked or at bedtime. Both are /tv/unlock. No LOCK NOW: a 1s timer locks. */ ''}
-                    <button id="tv-stop-${id}" onclick="tvAction('${id}', 'unlock')" disabled>■ STOP TIMER</button>
-                </div>
-                <div class="tv-bedtime">
-                    <span>🌙 Bedtime</span>
-                    <input type="time" id="tv-bed-start-${id}" value="18:30" aria-label="Bedtime starts">
-                    <span>→</span>
-                    <input type="time" id="tv-bed-end-${id}" value="05:30" aria-label="Bedtime ends">
-                    <label><input type="checkbox" id="tv-bed-on-${id}"> on</label>
-                    <button class="preset-btn" onclick="tvSaveBedtime('${id}')">Save</button>
-                </div>
-                <span class="status" id="tv-bed-note-${id}"></span>
-                ${hasSessionLog ? `<div class="screentime-actions"><button class="unlock-btn" onclick="openSessionLog('${id}')">📜 SESSION LOG</button></div>` : ''}
+                <details class="tv-bedtime">
+                    <summary id="tv-bed-summary-${id}">🌙 Bedtime</summary>
+                    <div class="tv-grid">
+                        <label class="tv-label">Starts<input class="tv-field" type="time" id="tv-bed-start-${id}" value="18:30"></label>
+                        <label class="tv-label">Ends<input class="tv-field" type="time" id="tv-bed-end-${id}" value="05:30"></label>
+                        <label class="tv-check"><input type="checkbox" id="tv-bed-on-${id}"> On</label>
+                        <button class="tv-btn" onclick="tvSaveBedtime('${id}')">Save</button>
+                    </div>
+                </details>
+                ${hasSessionLog ? `<button class="tv-btn tv-wide unlock-btn" onclick="openSessionLog('${id}')">📜 Session log</button>` : ''}
                 <span class="status" id="tv-status-${id}"></span>
             </div>`;
         }
@@ -699,6 +696,7 @@
             if (!count) return;
             const p = tvPolls[id];
             const hhmm = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            const day = iso => new Date(iso).toDateString() === new Date().toDateString() ? '' : ' tomorrow';
             count.classList.toggle('tv-word', s.state !== 'counting'); // words, at a size that fits a phone
             if (s.state === 'counting') {
                 p.remaining = s.remaining_secs;
@@ -707,32 +705,36 @@
             } else if (s.reason === 'bedtime') {
                 p.remaining = null;
                 count.textContent = '🌙 Bedtime';
-                label.textContent = `until ${s.bedtime.end} — UNLOCK for the morning`;
+                label.textContent = `until ${s.bedtime.end}`;
             } else {
                 p.remaining = null;
                 count.textContent = s.state === 'locked' ? '🔒 Locked' : 'No limit';
-                label.textContent = s.state === 'locked' ? 'until a parent adds time or unlocks' : 'nothing running';
+                label.textContent = s.state === 'locked' ? 'time is up' : 'nothing running';
             }
-            // One button: STOP TIMER while counting, UNLOCK while locked, disabled when there's nothing to stop.
+            // One button: Stop timer while counting, Unlock while locked, disabled when idle.
             const stop = document.getElementById('tv-stop-' + id);
-            stop.textContent = s.state === 'counting' ? '■ STOP TIMER' : '🔓 UNLOCK';
+            stop.textContent = s.state === 'counting' ? '■ Stop timer' : '🔓 Unlock';
             stop.disabled = s.state === 'idle';
-            // Bedtime controls: fill from the server once, so typing isn't overwritten by the 5 s sync.
+            // Short notes, one per line.
+            const notes = [];
+            if (s.code_unlocked_at) notes.push(`🔓 Unlocked with the code on the TV · ${hhmm(s.code_unlocked_at)}`);
+            if (s.override_until && s.bedtime && s.bedtime.enabled) notes.push(`🌙 Bedtime paused until ${hhmm(s.override_until)}${day(s.override_until)}`);
+            document.getElementById('tv-notes-' + id).innerHTML = notes.map(n => `<li>${n}</li>`).join('');
+            // Bedtime: summary always current; fields filled from the server once (so typing isn't overwritten).
+            const summary = document.getElementById('tv-bed-summary-' + id);
+            summary.textContent = s.bedtime
+                ? `🌙 Bedtime · ${s.bedtime.start} → ${s.bedtime.end} · ${s.bedtime.enabled ? 'on' : 'off'}`
+                : '🌙 Bedtime · not set';
             if (s.bedtime && !p.bedFilled) {
                 document.getElementById('tv-bed-start-' + id).value = s.bedtime.start;
                 document.getElementById('tv-bed-end-' + id).value = s.bedtime.end;
                 document.getElementById('tv-bed-on-' + id).checked = s.bedtime.enabled;
                 p.bedFilled = true;
             }
-            const notes = [];
-            if (s.code_unlocked_at) notes.push(`🔓 Unlocked with the code on the TV at ${hhmm(s.code_unlocked_at)}`);
-            if (s.override_until) notes.push(`🌙 Bedtime off until ${hhmm(s.override_until)} (unlocked during bedtime)`);
-            document.getElementById('tv-bed-note-' + id).textContent = notes.join(' · ');
             if (s.online) {
                 online.textContent = '🟢 online';
             } else if (s.last_seen) {
-                const t = new Date(s.last_seen).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-                online.textContent = `📴 not checking in (last ${t})`;
+                online.textContent = `📴 not checking in · last ${hhmm(s.last_seen)}`;
             } else {
                 online.textContent = '📴 not checking in';
             }
@@ -805,6 +807,7 @@
                 status.textContent = res.ok
                     ? `Bedtime ${body.enabled ? `on, ${body.start} → ${body.end}` : 'off'} — the TV follows within ~5 s`
                     : 'Error: ' + (data.error || res.status);
+                tvPolls[id].bedFilled = false; // show what the server saved
                 tvSync(id);
             } catch (e) {
                 status.textContent = 'Network error';

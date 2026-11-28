@@ -2658,7 +2658,9 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 42 | tv app | 🔴 | test: code-unlock report — sent on code entry, queued while offline, sent once on reconnect | `63f41b5` (tv) | ✅ |
 | 43 | tv app | 🟢 | feat: TvService reports code-unlocks to `POST /tv/code-unlock` | `4cc125d` (tv) | ✅ |
 | 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | | ⬜ |
-| 45 | onoffapi | — | feat(ui): "Until HH:MM ▶" replaces the 2h/3h presets: a 24-hour end time becomes a countdown (e.g. 08:30 at 07:00 → 90m); tomorrow if passed; correct across clock changes | | ⬜ |
+| 45 | onoffapi | — | feat(ui): "Until HH:MM ▶" replaces the 2h/3h presets: a 24-hour end time becomes a countdown (e.g. 08:30 at 07:00 → 90m); tomorrow if passed; correct across clock changes | `a245946` | ✅ |
+| 46 | onoffapi | 🔴🟢 | fix: saving bedtime clears the override so it applies tonight (Commit 44 finding) | `a97e685` → `b60c62a` | ✅ |
+| 47 | onoffapi | — | feat(ui): TV card on a two-column grid (equal-height controls), bedtime in a collapsed `<details>` with a one-line summary, short one-per-line notes ("Bedtime paused until 18:30 tomorrow"), IP line dropped for TVs (Jon: "wonky… doesn't adhere to a grid… text is clumsy") | | ⬜ |
 
 ### Commit 35 — TV card on the dashboard
 

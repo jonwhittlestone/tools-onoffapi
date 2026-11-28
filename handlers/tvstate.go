@@ -220,6 +220,7 @@ func (s *tvStore) setBedtime(id string, b tvBedtime, now time.Time) error {
 	defer s.mu.Unlock()
 	st := s.settle(id, now)
 	st.Bedtime = &b
+	st.OverrideUntil = nil // saving bedtime applies it now: re-arms it after an evening unlock
 	st.Rev++
 	s.states[id] = st
 	s.save()

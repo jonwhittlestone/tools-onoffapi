@@ -2653,8 +2653,8 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | `f7bbffc` (tv) | ✅ |
 | 38 | tv app | — | devex: `make provision`, README, CI | `99c8866` (tv) | ✅ |
 | 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | deployed 20:35 | ✅ |
-| 40 | onoffapi | 🔴 | test: bedtime (Europe/London, spans midnight, BST, off by default), morning override, `rev`, `parent_code` to the TV only, `PUT /tv/bedtime`, `POST /tv/code-unlock` (device token) | | ⬜ |
-| 41 | onoffapi | 🟢 | feat: all of 40; card gets bedtime controls, ■ STOP TIMER / 🔓 UNLOCK by state, 🌙 bedtime + "unlocked with the code on the TV", phone wrap fix | | ⬜ |
+| 40 | onoffapi | 🔴 | test: bedtime (Europe/London, spans midnight, BST, off by default), morning override, `rev`, `parent_code` to the TV only, `PUT /tv/bedtime`, `POST /tv/code-unlock` (device token) | `0a6bb6e` | ✅ |
+| 41 | onoffapi | 🟢 | feat: all of 40; card: bedtime controls, LOCK NOW **removed** (a 1 s timer locks; `/tv/lock` endpoint kept), ■ STOP TIMER / 🔓 UNLOCK by state in its place, 🌙 bedtime + "unlocked with the code on the TV", phone wrap fix | | ⬜ |
 | 42 | tv app | 🔴 | test: code-unlock report — sent on code entry, queued while offline, sent once on reconnect | | ⬜ |
 | 43 | tv app | 🟢 | feat: TvService reports code-unlocks to `POST /tv/code-unlock` | | ⬜ |
 | 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | | ⬜ |

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -54,6 +55,17 @@ func (h *MachineHandler) tvMachine(w http.ResponseWriter, r *http.Request) (mode
 	return m, true
 }
 
+// deviceAuthed checks X-Device-Token against this TV's secret in constant
+// time, writing 401 itself. An unset token must never mean "any token works".
+func (h *MachineHandler) deviceAuthed(w http.ResponseWriter, r *http.Request, m models.Machine) bool {
+	tok := r.Header.Get("X-Device-Token")
+	if tok == "" || m.DeviceToken == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(m.DeviceToken)) != 1 {
+		writeError(w, http.StatusUnauthorized, "invalid device token")
+		return false
+	}
+	return true
+}
+
 // getTVState handles GET /machines/{id}/tv/state — polled by the TV (with
 // X-Device-Token) and read by the dashboard (API key, via the middleware).
 // Only device polls count as the heartbeat.
@@ -62,11 +74,10 @@ func (h *MachineHandler) getTVState(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	now := time.Now()
-	if tok := r.Header.Get("X-Device-Token"); tok != "" {
-		// An unset token must never mean "any token works".
-		if m.DeviceToken == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(m.DeviceToken)) != 1 {
-			writeError(w, http.StatusUnauthorized, "invalid device token")
+	now := h.now()
+	device := r.Header.Get("X-Device-Token") != ""
+	if device {
+		if !h.deviceAuthed(w, r, m) {
 			return
 		}
 		h.tvSeen.mark(m.ID, now)
@@ -76,9 +87,27 @@ func (h *MachineHandler) getTVState(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"state":  v.State,
 		"online": false,
+		"rev":    v.Rev,
 	}
 	if v.State == "counting" {
 		resp["remaining_secs"] = v.RemainingSecs
+	}
+	if v.Reason != "" {
+		resp["reason"] = v.Reason
+	}
+	if v.Bedtime != nil {
+		resp["bedtime"] = v.Bedtime
+	}
+	if v.OverrideUntil != nil {
+		resp["override_until"] = v.OverrideUntil.UTC().Format(time.RFC3339)
+	}
+	if v.CodeUnlockedAt != nil {
+		resp["code_unlocked_at"] = v.CodeUnlockedAt.UTC().Format(time.RFC3339)
+	}
+	// The parent code is the TV's secret: it goes to the TV (cached for
+	// offline use), never into dashboard reads.
+	if code := os.Getenv("TV_PARENT_CODE"); device && code != "" {
+		resp["parent_code"] = code
 	}
 	if seen, ok := h.tvSeen.get(m.ID); ok {
 		resp["last_seen"] = seen.UTC().Format(time.RFC3339)
@@ -120,7 +149,7 @@ func (h *MachineHandler) startTV(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	now := time.Now()
+	now := h.now()
 	h.sessionLog.finish(m.ID, "", now) // a replaced countdown ends here
 	h.tvStore.start(m.ID, time.Duration(secs)*time.Second, now)
 	h.sessionLog.start(m.ID, "", tvSessionAction, secs, now)
@@ -138,7 +167,7 @@ func (h *MachineHandler) addTV(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	now := time.Now()
+	now := h.now()
 	wasCounting := h.tvStore.get(m.ID, now).State == "counting"
 	h.tvStore.add(m.ID, time.Duration(secs)*time.Second, now)
 	if wasCounting {
@@ -155,7 +184,7 @@ func (h *MachineHandler) lockTV(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	now := time.Now()
+	now := h.now()
 	h.tvStore.lock(m.ID)
 	h.sessionLog.finish(m.ID, "", now)
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
@@ -167,8 +196,43 @@ func (h *MachineHandler) unlockTV(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	now := time.Now()
-	h.tvStore.unlock(m.ID)
+	now := h.now()
+	h.tvStore.unlock(m.ID, now)
 	h.sessionLog.finish(m.ID, "", now)
+	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
+}
+
+// codeUnlockTV handles POST /machines/{id}/tv/code-unlock — the TV reporting
+// that a parent typed the code on its remote. Device token only: the
+// dashboard has UNLOCK. Goes idle (an override if it's bedtime), notes when,
+// and closes the logged session, so the dashboard and TV agree.
+func (h *MachineHandler) codeUnlockTV(w http.ResponseWriter, r *http.Request) {
+	m, ok := h.tvMachine(w, r)
+	if !ok || !h.deviceAuthed(w, r, m) {
+		return
+	}
+	now := h.now()
+	h.tvSeen.mark(m.ID, now)
+	h.tvStore.codeUnlock(m.ID, now)
+	h.sessionLog.finish(m.ID, "", now)
+	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
+}
+
+// setTVBedtime handles PUT /machines/{id}/tv/bedtime {"start":"18:30","end":"05:30","enabled":true}.
+func (h *MachineHandler) setTVBedtime(w http.ResponseWriter, r *http.Request) {
+	m, ok := h.tvMachine(w, r)
+	if !ok {
+		return
+	}
+	var b tvBedtime
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	now := h.now()
+	if err := h.tvStore.setBedtime(m.ID, b, now); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid bedtime: "+err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
 }

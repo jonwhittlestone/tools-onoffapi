@@ -6,7 +6,16 @@ import (
 	"strings"
 )
 
-var tvStatePath = regexp.MustCompile(`^/machines/[^/]+/tv/state$`)
+var (
+	tvStatePath      = regexp.MustCompile(`^/machines/[^/]+/tv/state$`)
+	tvCodeUnlockPath = regexp.MustCompile(`^/machines/[^/]+/tv/code-unlock$`)
+)
+
+// deviceDoor reports whether r is one of the two requests a TV's token may make.
+func deviceDoor(r *http.Request) bool {
+	return (r.Method == http.MethodGet && tvStatePath.MatchString(r.URL.Path)) ||
+		(r.Method == http.MethodPost && tvCodeUnlockPath.MatchString(r.URL.Path))
+}
 
 // RequireAPIKey is middleware that checks every request (except /health) carries
 // a valid X-API-Key header. Returns 401 if missing or wrong.
@@ -24,9 +33,10 @@ func RequireAPIKey(apiKey string, next http.Handler) http.Handler {
 			return
 		}
 
-		// A TV's device token opens exactly one door: GET /machines/{id}/tv/state.
-		// The handler checks it against that TV's own secret (Feature 8).
-		if r.Method == http.MethodGet && r.Header.Get("X-Device-Token") != "" && tvStatePath.MatchString(r.URL.Path) {
+		// A TV's device token opens exactly two doors: GET /machines/{id}/tv/state
+		// and POST /machines/{id}/tv/code-unlock. The handler checks it against
+		// that TV's own secret (Feature 8).
+		if r.Header.Get("X-Device-Token") != "" && deviceDoor(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -665,9 +665,19 @@
                     <button onclick="tvAction('${id}', 'add', '15m')">＋15 MIN</button>
                 </div>
                 <div class="screentime-actions">
-                    <button onclick="tvAction('${id}', 'lock')">🔒 LOCK NOW</button>
-                    <button onclick="tvAction('${id}', 'unlock')">🔓 UNLOCK</button>
+                    ${/* One button, label by state: STOP TIMER while counting, UNLOCK while
+                         locked or at bedtime. Both are /tv/unlock. No LOCK NOW: a 1s timer locks. */ ''}
+                    <button id="tv-stop-${id}" onclick="tvAction('${id}', 'unlock')" disabled>■ STOP TIMER</button>
                 </div>
+                <div class="tv-bedtime">
+                    <span>🌙 Bedtime</span>
+                    <input type="time" id="tv-bed-start-${id}" value="18:30" aria-label="Bedtime starts">
+                    <span>→</span>
+                    <input type="time" id="tv-bed-end-${id}" value="05:30" aria-label="Bedtime ends">
+                    <label><input type="checkbox" id="tv-bed-on-${id}"> on</label>
+                    <button class="preset-btn" onclick="tvSaveBedtime('${id}')">Save</button>
+                </div>
+                <span class="status" id="tv-bed-note-${id}"></span>
                 ${hasSessionLog ? `<div class="screentime-actions"><button class="unlock-btn" onclick="openSessionLog('${id}')">📜 SESSION LOG</button></div>` : ''}
                 <span class="status" id="tv-status-${id}"></span>
             </div>`;
@@ -679,16 +689,36 @@
             const online = document.getElementById('tv-online-' + id);
             if (!count) return;
             const p = tvPolls[id];
-            count.classList.toggle('tv-word', s.state !== 'counting'); // "🔒 Locked" / "No limit" at a size that fits a phone
+            const hhmm = iso => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            count.classList.toggle('tv-word', s.state !== 'counting'); // words, at a size that fits a phone
             if (s.state === 'counting') {
                 p.remaining = s.remaining_secs;
                 count.textContent = fmtSecs(p.remaining);
                 label.textContent = 'screen time remaining';
+            } else if (s.reason === 'bedtime') {
+                p.remaining = null;
+                count.textContent = '🌙 Bedtime';
+                label.textContent = `until ${s.bedtime.end} — UNLOCK for the morning`;
             } else {
                 p.remaining = null;
                 count.textContent = s.state === 'locked' ? '🔒 Locked' : 'No limit';
                 label.textContent = s.state === 'locked' ? 'until a parent adds time or unlocks' : 'nothing running';
             }
+            // One button: STOP TIMER while counting, UNLOCK while locked, disabled when there's nothing to stop.
+            const stop = document.getElementById('tv-stop-' + id);
+            stop.textContent = s.state === 'counting' ? '■ STOP TIMER' : '🔓 UNLOCK';
+            stop.disabled = s.state === 'idle';
+            // Bedtime controls: fill from the server once, so typing isn't overwritten by the 5 s sync.
+            if (s.bedtime && !p.bedFilled) {
+                document.getElementById('tv-bed-start-' + id).value = s.bedtime.start;
+                document.getElementById('tv-bed-end-' + id).value = s.bedtime.end;
+                document.getElementById('tv-bed-on-' + id).checked = s.bedtime.enabled;
+                p.bedFilled = true;
+            }
+            const notes = [];
+            if (s.code_unlocked_at) notes.push(`🔓 Unlocked with the code on the TV at ${hhmm(s.code_unlocked_at)}`);
+            if (s.override_until) notes.push(`🌙 Bedtime off until ${hhmm(s.override_until)} (unlocked during bedtime)`);
+            document.getElementById('tv-bed-note-' + id).textContent = notes.join(' · ');
             if (s.online) {
                 online.textContent = '🟢 online';
             } else if (s.last_seen) {
@@ -721,6 +751,29 @@
             tvSync(id);
         }
 
+        async function tvSaveBedtime(id) {
+            const status = document.getElementById('tv-status-' + id);
+            const body = {
+                start: document.getElementById('tv-bed-start-' + id).value,
+                end: document.getElementById('tv-bed-end-' + id).value,
+                enabled: document.getElementById('tv-bed-on-' + id).checked,
+            };
+            try {
+                const res = await fetch(`./machines/${id}/tv/bedtime`, {
+                    method: 'PUT',
+                    headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const data = await res.json().catch(() => ({}));
+                status.textContent = res.ok
+                    ? `Bedtime ${body.enabled ? `on, ${body.start} → ${body.end}` : 'off'} — the TV follows within ~5 s`
+                    : 'Error: ' + (data.error || res.status);
+                tvSync(id);
+            } catch (e) {
+                status.textContent = 'Network error';
+            }
+        }
+
         // action: start | add | lock | unlock. duration: true = read the input, a string = fixed (＋15m).
         async function tvAction(id, action, duration) {
             const status = document.getElementById('tv-status-' + id);
@@ -736,7 +789,7 @@
                 const res = await fetch(`./machines/${id}/tv/${action}`, opts);
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) { status.textContent = 'Error: ' + (data.error || res.status); return; }
-                status.textContent = { start: 'Started', add: 'Added 15m', lock: 'Locked', unlock: 'Unlocked' }[action]
+                status.textContent = { start: 'Started', add: 'Added 15m', lock: 'Locked', unlock: 'Stopped / unlocked' }[action]
                     + ' — the TV follows within ~5 s';
                 tvSync(id);
             } catch (e) {

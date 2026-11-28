@@ -2570,8 +2570,30 @@ States:
 - **Device token:** the TV sends `X-Device-Token`, which is accepted **only** on its own `GET /tv/state`. The secret lives in `.env` (`FRONT_ROOM_TV_TOKEN`) and is never committed. A token pulled off the TV can't wake, shut down or unlock anything. It's checked in constant time (`crypto/subtle`).
 - **Heartbeat:** every poll records `last_seen`, kept in memory only. The card shows 🟢 online if a poll arrived in the last 15 s. There's nothing to ping or SSH.
 - **Sessions** go into the existing Feature 7 session log (`start` on START, `finish` on UNLOCK and LOCK NOW), so 📜 SESSION LOG and CSV work for the TV unchanged.
+- **One TV card and one bedtime per TV.** Front room (Alice): 18:30 → 05:30. Living room (older child): different hours, set later. The living room gets added after the front room is proven, as a second machine entry with its own token.
 - **Bedtime hours are set from the dashboard as and when** (Jon, 2026-11-28): start, end and on/off, stored server-side with the TV state and changeable at any time. Times are London local time, so the binary embeds `time/tzdata` and evaluates in `Europe/London` (GMT/BST), because the container itself is UTC.
 - **Bedtime window (Commits 40–41):** during configured hours the state is `locked`, unless a parent unlocked tonight. This replaces Screen Usage's bedtime password on Kids streams. Screen Usage keeps its Netflix Sunday-only rule.
+
+### Resilience: power cuts, server outages, morning override (Jon, 2026-11-28)
+
+Requirement: allow an override in the morning so the TV comes on when needed; survive power cuts; and a server outage must never leave the TVs unusable.
+
+| Situation | Behaviour | Where it's built |
+| --- | --- | --- |
+| Morning: need the TV before bedtime ends (e.g. 05:00) | 🔓 UNLOCK on the dashboard unlocks now, and the override lasts **until the next bedtime starts**. It's persisted on the server | Commits 40–41 (test: an unlock during bedtime survives a reload and expires at the next bedtime start) |
+| Power cut, TV | The app starts on `BOOT_COMPLETED` and re-polls. The state is on the server, so nothing resets | Commit 37 + smoke test 39 (pull the plug) |
+| Power cut, server | State, bedtime hours and override are saved to disk with atomic writes. Containers restart by themselves (shown in the August doylestonex outage) | Commits 32 ✅, 41 |
+| Server unreachable, inside the cached bedtime | **Locked**, following the bedtime hours cached from the last successful poll | Commits 36–37 |
+| Server unreachable, outside bedtime | Usable. A countdown already running keeps ticking and locks at zero | Commits 36–37 |
+| Any lock, with or without the server | **A parent D-pad code on the remote dismisses it** (COUNT-US-DOWN F6 pattern: last-N-presses match, no visible reaction to wrong keys). Set from the dashboard and cached on the TV. This is the guaranteed escape hatch, so the TVs can never be stranded | Commits 36–37 (code matcher unit-tested), 41 (code set from the dashboard) |
+
+**Rejected alternative:** auto-unlocking after the server has been unreachable for N minutes. It's simpler, but unplugging the router would beat the lock. ~~Pending Jon's confirmation~~ Confirmed, see below.
+
+**Parent code confirmed (Jon, 2026-11-28): the D-pad escape hatch, using the same D-pad code as COUNT-US-DOWN.**
+- **Matching:** ported from COUNT-US-DOWN's `lock/Lock.kt` (`Pad`, `CodeMatcher`): the last N presses are matched as a suffix, and locked screens show no visible reaction to wrong presses.
+- **Where the code lives:** in the server's `.env` as `TV_PARENT_CODE`, set with `make set-remote-env`, and never committed. onoffapi is a public repo, and the family may have changed COUNT-US-DOWN's default on the TV. The server sends it to the TV with each poll, and the TV caches it so it still works offline.
+- **To do at deploy (Commit 39):** set `TV_PARENT_CODE` to the same sequence COUNT-US-DOWN uses on the TV.
+
 
 ### Commit plan tracker
 
@@ -2580,12 +2602,12 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
 | 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | `d16d32d` | ✅ |
-| 32 | onoffapi | 🟢 | feat: tvStore | | ⬜ |
+| 32 | onoffapi | 🟢 | feat: tvStore | `2829d72` | ✅ |
 | 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | | ⬜ |
 | 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | | ⬜ |
 | 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | | ⬜ |
-| 36 | tv app | 🔴 | test: `TvState` parsing and decisions | | ⬜ |
-| 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff) + `BootReceiver` | | ⬜ |
+| 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher | | ⬜ |
+| 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | | ⬜ |
 | 38 | tv app | — | devex: `make provision`, README, CI | | ⬜ |
 | 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | | ⬜ |
 | 40 | onoffapi | 🔴 | test: bedtime window (Europe/London, spans midnight, on/off), parent unlock lasts until next bedtime, `PUT /tv/bedtime` | | ⬜ |

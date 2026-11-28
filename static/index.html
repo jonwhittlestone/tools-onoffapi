@@ -27,6 +27,20 @@
         <div id="machines"></div>
     </div>
 
+    <dialog id="session-log-dialog" aria-labelledby="sl-title">
+        <div class="sl-header">
+            <h3 id="sl-title">📜 Sessions</h3>
+            <button type="button" class="sl-close" aria-label="Close" onclick="this.closest('dialog').close()">✕</button>
+        </div>
+        <form class="sl-search" onsubmit="event.preventDefault(); loadSessionLog();">
+            <label>From <input type="date" id="sl-from"></label>
+            <label>To <input type="date" id="sl-to"></label>
+            <button type="submit">Search</button>
+            <button type="button" onclick="downloadSessionLogCSV()">⬇ CSV</button>
+        </form>
+        <div id="sl-results"></div>
+    </dialog>
+
     <script>
         let apiKey = localStorage.getItem('apiKey');
 
@@ -250,7 +264,7 @@
                         <span class="state-indicator"></span>
                         <span class="status" id="status-${m.id}"></span>
                     </div>
-                    ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m)) : ''}
+                    ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m), m.has_session_log) : ''}
                     ${m.has_volume ? volumePanel(m.id) : ''}
                 </div>
             `).join('');
@@ -345,7 +359,7 @@
             }
         }
 
-        function screentimePanel(id, users) {
+        function screentimePanel(id, users, hasSessionLog) {
             const userTabs = (users && users.length > 1) ? `
                 <div class="screentime-tabs" role="tablist">
                     ${users.map((u, i) => `<button type="button" class="screentime-tab${i === 0 ? ' active' : ''}" data-user="${u.id}" onclick="switchScreentimeUser('${id}','${u.id}')">${u.id}</button>`).join('')}
@@ -391,6 +405,7 @@
                 </div>
                 <div class="screentime-actions">
                     <button id="st-unlockscreen-${id}" class="unlock-btn" onclick="unlockScreen('${id}')">🌞 UNLOCK SCREEN</button>
+                    ${hasSessionLog ? `<button class="unlock-btn" onclick="openSessionLog('${id}')">📜 LOG</button>` : ''}
                 </div>
                 <div class="password-inputs">
                     <input type="password" id="st-newpw-${id}" placeholder="New password">
@@ -615,6 +630,143 @@
                 showApp();
             }
         }
+
+        // --- Screentime session log modal (Feature 7) ---
+        // One shared <dialog>; showModal() gives backdrop, Esc-to-close and
+        // focus trapping for free. Days are grouped in the browser so they
+        // follow local time (GMT/BST) — the server only deals in instants.
+
+        const pad2 = n => String(n).padStart(2, '0');
+        const isoDate = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+        // "2026-11-28" → that day's local midnight as an RFC3339 instant.
+        const localMidnight = (s, addDays = 0) => {
+            const [y, m, d] = s.split('-').map(Number);
+            return new Date(y, m - 1, d + addDays).toISOString();
+        };
+        const dayLabel = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+        const hhmm = d => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        function fmtDur(secs) {
+            const mins = Math.round(secs / 60);
+            if (mins < 1) return '<1m';
+            const h = Math.floor(mins / 60), m = mins % 60;
+            return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+        }
+
+        function openSessionLog(machineId) {
+            const dlg = document.getElementById('session-log-dialog');
+            dlg.dataset.machine = machineId;
+            document.getElementById('sl-title').textContent = `📜 ${machineId} — sessions`;
+            const today = new Date();
+            const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+            document.getElementById('sl-from').value = isoDate(weekAgo);
+            document.getElementById('sl-to').value = isoDate(today);
+            dlg.showModal();
+            loadSessionLog();
+        }
+
+        // Query string for the window on screen — shared by Search and ⬇ CSV
+        // so the download always matches the list. null if the range is invalid.
+        function sessionLogQuery() {
+            const machineId = document.getElementById('session-log-dialog').dataset.machine;
+            const from = document.getElementById('sl-from').value;
+            const to = document.getElementById('sl-to').value;
+            if (from && to && from > to) return null;
+            const qs = new URLSearchParams();
+            const user = getSelectedScreentimeUser(machineId);
+            if (user) qs.set('user', user);
+            if (from) qs.set('from', localMidnight(from));
+            if (to) qs.set('to', localMidnight(to, 1)); // exclusive: start of the next day
+            return { machineId, qs, from, to };
+        }
+
+        async function loadSessionLog() {
+            const out = document.getElementById('sl-results');
+            const q = sessionLogQuery();
+            if (!q) { out.innerHTML = '<p class="sl-empty">“From” must be on or before “To”.</p>'; return; }
+            out.innerHTML = '<p class="sl-empty">Loading…</p>';
+            try {
+                const res = await fetch(`./machines/${q.machineId}/screentime/log?${q.qs}`, { headers: { 'X-API-Key': apiKey } });
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    out.innerHTML = `<p class="sl-empty">Error: ${data.error || res.status}</p>`;
+                    return;
+                }
+                renderSessionLog((await res.json()).sessions, q);
+            } catch (e) {
+                out.innerHTML = '<p class="sl-empty">Network error</p>';
+            }
+        }
+
+        function renderSessionLog(sessions, q) {
+            const out = document.getElementById('sl-results');
+            if (!sessions.length) {
+                const span = (q.from && q.to)
+                    ? `between ${dayLabel(new Date(localMidnight(q.from)))} and ${dayLabel(new Date(localMidnight(q.to)))}`
+                    : 'in this range';
+                out.innerHTML = `<p class="sl-empty">No sessions ${span}.</p>`;
+                return;
+            }
+            // Group by local day; sessions arrive newest first, so insertion
+            // order of the Map is already newest day first.
+            const days = new Map();
+            for (const s of sessions) {
+                const key = dayLabel(new Date(s.started_at));
+                if (!days.has(key)) days.set(key, []);
+                days.get(key).push(s);
+            }
+            const outcome = {
+                completed: '✅ completed',
+                stopped: '■ stopped early',
+                running: '⏳ running',
+            };
+            out.innerHTML = [...days].map(([label, list]) => {
+                const total = list.reduce((sum, s) => sum + s.actual_secs, 0);
+                const rows = list.map(s => {
+                    const start = hhmm(new Date(s.started_at));
+                    const end = s.ended_at ? hhmm(new Date(s.ended_at)) : '…';
+                    let dur = fmtDur(s.actual_secs);
+                    if (s.outcome === 'running') dur += ' so far';
+                    else if (s.outcome === 'stopped') dur += ` / ${fmtDur(s.planned_secs)}`;
+                    return `<li class="sl-row sl-${s.outcome}">
+                        <span class="sl-time">${start} → ${end}</span>
+                        <span class="sl-dur">${dur}</span>
+                        <span class="sl-action">${s.action}</span>
+                        <span class="sl-outcome">${outcome[s.outcome] || s.outcome}</span>
+                    </li>`;
+                }).join('');
+                return `<section class="sl-day">
+                    <h4><span>${label}</span><span class="sl-total">${fmtDur(total)} total</span></h4>
+                    <ul>${rows}</ul>
+                </section>`;
+            }).join('');
+        }
+
+        // The API key travels only in a header, so a plain <a href> can't
+        // download it: fetch → Blob → temporary <a download>. Keeps the key
+        // out of URLs (and Traefik's access logs).
+        async function downloadSessionLogCSV() {
+            const q = sessionLogQuery();
+            const out = document.getElementById('sl-results');
+            if (!q) { out.innerHTML = '<p class="sl-empty">“From” must be on or before “To”.</p>'; return; }
+            try {
+                const res = await fetch(`./machines/${q.machineId}/screentime/log.csv?${q.qs}`, { headers: { 'X-API-Key': apiKey } });
+                if (!res.ok) { alert('CSV download failed: ' + res.status); return; }
+                const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'screentime-sessions.csv';
+                const url = URL.createObjectURL(await res.blob());
+                const a = Object.assign(document.createElement('a'), { href: url, download: name });
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                alert('CSV download failed: network error');
+            }
+        }
+
+        // Click on the backdrop (the dialog element itself, outside its box) closes it.
+        document.getElementById('session-log-dialog').addEventListener('click', e => {
+            if (e.target === e.currentTarget) e.currentTarget.close();
+        });
 
         init();
     </script>

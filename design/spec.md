@@ -2340,6 +2340,205 @@ This doesn't add `maker` to the sudo group or grant anything beyond that one com
 
 ---
 
+## Feature 7 — Screentime session log (joseph-laptop)
+
+> Can we implement a log feature? On joseph-laptop, i would like to see, grouped by day, the recent timed sessions started, and completed, for how long, the modal itself could open in a modal to avoid ui clutter
+>
+> Follow-ups: the log should be searchable by date, and export to downloadable csv. If it's not searchable by date, the interface can just become one long list.
+
+### Decisions (2026-11-28)
+
+- **Scope: joseph-laptop only** (Jon's call). The backend logs every screentime session on every machine, because that costs nothing. A new opt-in flag, `Machine.HasSessionLog`, controls whether the dashboard shows the 📜 LOG button. It works the same way as `HasVolume` and is set `true` only for `joseph-laptop`. To turn it on elsewhere later, set the flag on that machine.
+- **What a session is:** one `POST /machines/{id}/screentime` (START TIMER). Each session row records when it started, what was asked for (duration and action), when it ended and how long it actually ran. Its outcome is one of:
+  - `running`: still counting down.
+  - `completed`: ran to the end (ended at `started_at + total_secs`).
+  - `stopped`: ended early, either with STOP TIMER or, if the API's 30s liveness check notices the process has gone, with a CLI `--stop`.
+- **Outcomes are resolved when the log is read.** A `running` entry whose planned end has passed is marked `completed` when the log is read. This means the log is correct even if no dashboard was open polling when the timer ran out. The countdown poll in `getScreentime` doesn't need any new duty.
+- **Persistence:** saved to `/app/data/screentime-sessions.json`, which is already the bind-mounted `~/onoffapi-data` volume on doylestonex. It is written atomically (tmp file then rename), the same way as `screentime.json`. Entries are kept for **365 days** and pruned on write. A 200-entry cap would have defeated the date search, because older dates would just come back empty. At about 5 sessions a day that's roughly 1,800 rows (about 300 KB) at the most, so it's fine to keep the whole file in memory.
+- **Days are grouped in the browser, not the server.** The container runs in UTC. Grouping in the browser uses the viewer's local time (GMT/BST), so a 23:30 session lands on the right day without adding `time/tzdata` to the binary. The API returns a flat list, newest first.
+- **Date search (added 2026-11-28):** the API takes `?from=&to=` as RFC3339 instants. The browser turns its local `<input type="date">` values into instants: `from` is the chosen day's local midnight, and `to` is the next day's local midnight (exclusive). The server stays timezone-agnostic and just compares instants. Each bound is optional. **The modal opens on the last 7 days**, so the list stays short. Picking dates narrows or moves the window, and the modal never shows the whole history in one list.
+- **CSV export (added 2026-11-28):** `GET /machines/{id}/screentime/log.csv` takes the same `user`/`from`/`to` params, so **the download matches what's on screen**. It is built with `encoding/csv` and sent with `Content-Disposition: attachment; filename="screentime-joseph-laptop-joseph-2026-11-21_2026-11-28.csv"`. Columns are `date,start,end,planned_mins,actual_mins,action,outcome`, in UTC ISO-8601, because the server has no timezone. Spreadsheets handle that fine.
+- **Download auth:** the API key goes only in the `X-API-Key` header. A plain `<a href>` can't send headers, so the ⬇ CSV button calls `fetch`, turns the response into a Blob, and clicks a temporary `<a download>`. The key is never put in a URL (where it would end up in Traefik's access logs), and the middleware is unchanged.
+- **Known limitation:** sessions **started** from the CLI (`ssh joseph python3 ~/screentime-timer.py 30m`) never pass through the API, so they don't appear in the log. The dashboard already shows them live (through the remote state-file fallback), but it never sees when they started. Fixing that would mean `screentime-timer.py` writing its own history, which is a separate repo and out of scope.
+- **No new data appears in the modal until after deploy.** The log starts empty, and there's no history to backfill.
+- `/grill-me` isn't installed in this environment, so I settled the scope question with one direct question instead.
+
+### Commit plan tracker
+
+Branch: `feature/screentime-session-log`
+
+| # | TDD | Commit | SHA | Status |
+|---|-----|--------|-----|--------|
+| 23 | 🔴 | test: session log store (record, finish, lazy-complete, date window, prune, persist) | `9b11470` | ✅ |
+| 24 | 🟢 | feat: session log store | `914c21b` | ✅ |
+| 25 | 🔴 | test: `GET /machines/{id}/screentime/log` (incl. `from`/`to` filter) + start/stop wiring | `595fe5c` | ✅ |
+| 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | `5e86593` | ✅ |
+| 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | `e0bda52` | ✅ |
+| 28 | 🟢 | feat: CSV export endpoint | `13e7614` | ✅ |
+| 29 | — | feat(ui): 📜 LOG button + `<dialog>` modal grouped by day, date range search, ⬇ CSV | `b77225f` | ✅ |
+| 30 | — | docs: README endpoints + diagram, `make show-session-log` | `d3591d4` | ✅ |
+
+Then: deploy to doylestonex → smoke test → push → PR → CI green → merge → pull `main`, delete branch.
+
+**Deploy + smoke test (2026-11-28):** deployed to doylestonex at Commit 30, health check green. Live read-only checks against the public URL all passed:
+- `joseph-laptop` returns `has_session_log: true`, and `doylestone440` doesn't have the flag.
+- `/screentime/log` returns `{"sessions":[]}`.
+- A malformed `from` returns 400.
+- `/log.csv` returns 200 `text/csv` with `attachment; filename="screentime-joseph-laptop-joseph-2026-11-21_2026-11-29.csv"` and the header row.
+- No key returns 401.
+- The new dialog and CSS are being served.
+
+The modal UI was also checked before deploy in headless Chromium, with stubbed data in light and dark themes at 800px and 390px. A real START→STOP on joseph-laptop was **not** run by Claude, because it acts on Joseph's actual screen. That part is left for Jon's own smoke test.
+
+### Commit 23 🔴 — session log store tests
+
+**What you learn:** in Go, test files in the same package (`package handlers`) can reach unexported types. That lets the store be tested directly, with no HTTP and no SSH. A `now` parameter is passed in rather than calling `time.Now()` inside, so tests can control time.
+
+```go
+func TestSessionLog_LazyCompletesExpired(t *testing.T) {
+	l := newSessionLog("") // "" = in-memory only, no file
+	t0 := time.Date(2026, 11, 28, 16, 0, 0, 0, time.UTC)
+	l.start("joseph-laptop", "joseph", "lock", 45*60, t0)
+
+	var noBound time.Time // zero from/to = unbounded
+	got := l.list("joseph-laptop", "joseph", noBound, noBound, t0.Add(2*time.Hour))
+	if got[0].Outcome != "completed" || got[0].EndedAt.Sub(t0) != 45*time.Minute {
+		t.Fatalf("want completed at +45m, got %+v", got[0])
+	}
+}
+```
+
+Other cases:
+- `finish` sets `stopped` with the real end time.
+- `finish` on an already-completed entry does nothing.
+- Entries come back newest first.
+- Filtering by user works (maker's sessions don't leak into joseph's).
+- Entries older than 365 days are pruned.
+- `list` with a `from`/`to` window returns only sessions that *started* inside `[from, to)`.
+- A save-then-reload round-trip through `t.TempDir()` keeps the data.
+
+### Commit 24 🟢 — session log store
+
+**What you learn:** `*time.Time` with `omitempty` is the idiomatic way to say "no end yet" in JSON. A nil pointer is left out, where a zero `time.Time` would print `0001-01-01`.
+
+```go
+type sessionEntry struct {
+	Machine     string     `json:"machine"`
+	User        string     `json:"user"`
+	Action      string     `json:"action"`
+	PlannedSecs int        `json:"planned_secs"`
+	StartedAt   time.Time  `json:"started_at"`
+	EndedAt     *time.Time `json:"ended_at,omitempty"`
+	Outcome     string     `json:"outcome"` // running | completed | stopped
+}
+
+// resolve marks overdue running entries completed at their planned end.
+func (e *sessionEntry) resolve(now time.Time) {
+	end := e.StartedAt.Add(time.Duration(e.PlannedSecs) * time.Second)
+	if e.Outcome == "running" && !now.Before(end) {
+		e.Outcome, e.EndedAt = "completed", &end
+	}
+}
+```
+
+### Commit 25 🔴 — endpoint tests
+
+`GET /machines/{id}/screentime/log?user=` cases:
+- Unknown machine returns 404.
+- Unknown user returns 400. This reuses `resolveScreentimeUser`, the same check as the timer endpoints.
+- No sessions returns `200 {"sessions": []}`. It must be `[]`, not `null`, so the JS can `.forEach` without a guard.
+- An entry seeded into `h.sessionLog` comes back with `actual_secs` filled in.
+- `from`/`to` filter: of 3 seeded entries over 3 days, a 1-day window returns exactly the middle one.
+- A malformed `from` returns 400 `"from must be RFC3339"`.
+
+There is also a test that `GET /machines/joseph-laptop` includes `has_session_log: true`. The start path itself can't be unit-tested past the SSH dial, the same limit as every other handler here. It gets checked in the smoke test.
+
+### Commit 26 🟢 — wire it in
+
+**What you learn:** the log is a second, independent store hung off `MachineHandler`. It is not folded into `screentimeStore`. The timer store holds only the *current* timer and deletes it on stop. The log keeps *history*. These are two different lifetimes, so they belong in two structs.
+
+```go
+// startScreentime, after the SSH command succeeds:
+h.sessionLog.start(id, su.ID, req.Action, trackedSecs, startedAt)
+
+// stopScreentime, after a successful stop:
+h.sessionLog.finish(id, su.ID, time.Now())
+
+// getScreentime, when the liveness check finds the process gone (CLI stop):
+h.sessionLog.finish(id, su.ID, time.Now())
+```
+
+### Commit 27 🔴 — CSV endpoint tests
+
+Cases:
+- 200 with `Content-Type: text/csv`.
+- A `Content-Disposition` header containing `attachment`.
+- The first row is exactly the header.
+- One seeded entry gives one data row.
+- `from`/`to` filter the rows the same way the JSON endpoint does.
+
+Tests parse the body back with `csv.NewReader`, not string matching, so quoting changes don't break them.
+
+### Commit 28 🟢 — CSV endpoint
+
+**What you learn:** `encoding/csv` writes straight to the `http.ResponseWriter`, because it accepts any `io.Writer`. Nothing is buffered into a string first. JSON and CSV share one `sessionsForRequest(r)` helper (parse params, then filter), so the two formats can't drift apart.
+
+```go
+func (h *MachineHandler) getSessionLogCSV(w http.ResponseWriter, r *http.Request) {
+	sessions, userID, rerr := h.sessionsForRequest(r)
+	if rerr != nil { writeError(w, rerr.status, rerr.msg); return }
+	name := "screentime-" + r.PathValue("id") + "-" + userID // + "-<from>_<to>" when filtered
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.csv"`)
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"date", "start", "end", "planned_mins", "actual_mins", "action", "outcome"})
+	for _, s := range sessions { cw.Write(s.csvRow()) }
+	cw.Flush()
+}
+```
+
+Route note: Go 1.22's `ServeMux` treats `/screentime/log` and `/screentime/log.csv` as separate literal patterns, so there's no clash.
+
+### Commit 29 — UI modal
+
+**What you learn:** the native `<dialog>` element with `showModal()` gives you a backdrop, Esc-to-close, focus trapping and top-layer stacking for free, with no modal library or z-index juggling. The day grouping uses the browser's local time:
+
+```js
+const dayKey = s => new Date(s.started_at).toLocaleDateString('en-GB',
+    { weekday: 'short', day: 'numeric', month: 'short' });   // "Sat 28 Nov"
+const groups = Map.groupBy(sessions, dayKey);                 // insertion order = newest first
+```
+
+Each day shows a header with that day's total screen time, then one row per session:
+
+```
+Sat 28 Nov                                   1h 30m total
+  16:02 → 16:47   45m        lock      ✅ completed
+  14:10 → 14:55   45m / 1h   suspend   ■ stopped early
+  19:30 → …       12m so far lock      ⏳ running
+```
+
+At the top of the modal is a search bar: `From [date] To [date] [Search] [⬇ CSV]`, defaulting to the last 7 days. Search fetches again with the new window, so the server does the filtering and the browser never loads the full history. ⬇ CSV downloads the same window:
+
+```js
+const res = await fetch(`./machines/${id}/screentime/log.csv?${qs}`, { headers: { 'X-API-Key': apiKey } });
+const url = URL.createObjectURL(await res.blob());
+const a = Object.assign(document.createElement('a'), { href: url,
+    download: /filename="(.+)"/.exec(res.headers.get('Content-Disposition'))[1] });
+a.click(); URL.revokeObjectURL(url);
+```
+
+If the window has no sessions, the modal says "No sessions between Sat 21 Nov and Sat 28 Nov".
+
+The 📜 LOG button sits in the existing `.screentime-actions` row and only renders when `m.has_session_log` is set. The modal uses the existing CSS variables, so light and dark themes both work. It fits a phone screen.
+
+### Commit 30 — docs + devex
+
+- README: the two new endpoints, and a line about the log in the diagram.
+- `make show-session-log`: `ssh doylestonex 'jq . ~/onoffapi-data/screentime-sessions.json'`, for inspecting the raw data.
+
+---
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

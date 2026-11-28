@@ -106,6 +106,7 @@ tools-onoffapi/
 │   ├── machines.go            # HTTP handlers for /machines routes
 │   ├── machines_test.go       # Unit tests
 │   ├── middleware.go          # X-API-Key auth middleware
+│   ├── sessionlog.go          # Screentime session history + /screentime/log(.csv)
 │   └── middleware_test.go     # Middleware tests
 └── models/
     └── machine.go             # Machine struct + in-memory store
@@ -204,6 +205,31 @@ make deploy
 ```
 
 The nginx reverse proxy on doylestonex should be configured to forward `/onoffapi/` to `localhost:8082`. See `design/spec.md` for the nginx config block.
+
+---
+
+## Screentime session log
+
+The 📜 LOG button (only on machines with `has_session_log`, currently `joseph-laptop`) opens a modal listing timed sessions grouped by day. It has a From/To date search and a ⬇ CSV download of whatever range is on screen. Full design: `design/spec.md` → Feature 7.
+
+```
+ dashboard                       onoffapi (doylestonex)                      joseph-laptop
+ ─────────                       ──────────────────────                      ─────────────
+ ▶ START TIMER ── POST /screentime ──► sessionLog.start ─────── SSH ───────► screentime-timer.py
+ ■ STOP TIMER ─── DELETE /screentime ► sessionLog.finish("stopped")
+ (poll) ───────── GET /screentime ───► liveness check sees CLI --stop ──► finish("stopped")
+ 📜 LOG ───────── GET /screentime/log?from=&to= ──┐
+ ⬇ CSV ────────── GET /screentime/log.csv?... ────┤  overdue "running" → "completed"
+                                                   │  at its planned end, on read
+                                 /app/data/screentime-sessions.json  (365-day retention)
+```
+
+| Endpoint | Params | Returns |
+|----------|--------|---------|
+| `GET /machines/{id}/screentime/log` | `user`, `from`, `to` (RFC3339, optional; `to` exclusive) | `{"sessions": [...]}`, newest first |
+| `GET /machines/{id}/screentime/log.csv` | same | CSV attachment: `date,start,end,planned_mins,actual_mins,action,outcome` (UTC) |
+
+Sessions started directly from the CLI (not through the API) aren't logged. `make show-session-log` dumps the raw JSON from the live server.
 
 ---
 

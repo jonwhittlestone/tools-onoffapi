@@ -2376,9 +2376,19 @@ Branch: `feature/screentime-session-log`
 | 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | `e0bda52` | ✅ |
 | 28 | 🟢 | feat: CSV export endpoint | `13e7614` | ✅ |
 | 29 | — | feat(ui): 📜 LOG button + `<dialog>` modal grouped by day, date range search, ⬇ CSV | `b77225f` | ✅ |
-| 30 | — | docs: README endpoints + diagram, `make show-session-log` | | ⬜ |
+| 30 | — | docs: README endpoints + diagram, `make show-session-log` | `d3591d4` | ✅ |
 
 Then: deploy to doylestonex → smoke test → push → PR → CI green → merge → pull `main`, delete branch.
+
+**Deploy + smoke test (2026-11-28):** deployed to doylestonex at Commit 30, health check green. Live read-only checks against the public URL all passed:
+- `joseph-laptop` returns `has_session_log: true`, and `doylestone440` doesn't have the flag.
+- `/screentime/log` returns `{"sessions":[]}`.
+- A malformed `from` returns 400.
+- `/log.csv` returns 200 `text/csv` with `attachment; filename="screentime-joseph-laptop-joseph-2026-11-21_2026-11-29.csv"` and the header row.
+- No key returns 401.
+- The new dialog and CSS are being served.
+
+The modal UI was also checked before deploy in headless Chromium, with stubbed data in light and dark themes at 800px and 390px. A real START→STOP on joseph-laptop was **not** run by Claude, because it acts on Joseph's actual screen. That part is left for Jon's own smoke test.
 
 ### Commit 23 🔴 — session log store tests
 

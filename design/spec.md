@@ -2373,7 +2373,7 @@ Branch: `feature/screentime-session-log`
 | 24 | 🟢 | feat: session log store | `914c21b` | ✅ |
 | 25 | 🔴 | test: `GET /machines/{id}/screentime/log` (incl. `from`/`to` filter) + start/stop wiring | `595fe5c` | ✅ |
 | 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | `5e86593` | ✅ |
-| 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | | ⬜ |
+| 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | `e0bda52` | ✅ |
 | 28 | 🟢 | feat: CSV export endpoint | | ⬜ |
 | 29 | — | feat(ui): 📜 LOG button + `<dialog>` modal grouped by day, date range search, ⬇ CSV | | ⬜ |
 | 30 | — | docs: README endpoints + diagram, `make show-session-log` | | ⬜ |
@@ -2475,10 +2475,11 @@ Tests parse the body back with `csv.NewReader`, not string matching, so quoting 
 
 ```go
 func (h *MachineHandler) getSessionLogCSV(w http.ResponseWriter, r *http.Request) {
-	sessions, name, err := h.sessionsForRequest(r)
-	if err != nil { writeError(w, err.status, err.msg); return }
+	sessions, userID, rerr := h.sessionsForRequest(r)
+	if rerr != nil { writeError(w, rerr.status, rerr.msg); return }
+	name := "screentime-" + r.PathValue("id") + "-" + userID // + "-<from>_<to>" when filtered
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.csv"`)
 	cw := csv.NewWriter(w)
 	cw.Write([]string{"date", "start", "end", "planned_mins", "actual_mins", "action", "outcome"})
 	for _, s := range sessions { cw.Write(s.csvRow()) }

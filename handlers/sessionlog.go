@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -216,4 +219,55 @@ func (h *MachineHandler) getSessionLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+// csvRow renders one session. Times are UTC ISO-8601 — the server has no
+// timezone of its own; spreadsheets convert fine. End is empty while running.
+func (e sessionEntry) csvRow() []string {
+	end := ""
+	if e.EndedAt != nil {
+		end = e.EndedAt.UTC().Format(time.RFC3339)
+	}
+	return []string{
+		e.StartedAt.UTC().Format("2006-01-02"),
+		e.StartedAt.UTC().Format(time.RFC3339),
+		end,
+		strconv.Itoa(int(math.Round(float64(e.PlannedSecs) / 60))),
+		strconv.Itoa(int(math.Round(float64(e.ActualSecs) / 60))),
+		e.Action,
+		e.Outcome,
+	}
+}
+
+// getSessionLogCSV handles GET /machines/{id}/screentime/log.csv — same
+// params and filtering as the JSON endpoint, so the download matches what
+// the dashboard is showing.
+func (h *MachineHandler) getSessionLogCSV(w http.ResponseWriter, r *http.Request) {
+	sessions, userID, rerr := h.sessionsForRequest(r)
+	if rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	name := "screentime-" + r.PathValue("id") + "-" + userID
+	if from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to"); from != "" || to != "" {
+		name += "-" + csvDatePart(from) + "_" + csvDatePart(to)
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.csv"`)
+	cw := csv.NewWriter(w) // writes straight to the response — any io.Writer works
+	cw.Write([]string{"date", "start", "end", "planned_mins", "actual_mins", "action", "outcome"})
+	for _, s := range sessions {
+		cw.Write(s.csvRow())
+	}
+	cw.Flush()
+}
+
+// csvDatePart turns an (already validated) RFC3339 bound into a filename-safe
+// date, or "open" when that side of the window is unbounded.
+func csvDatePart(v string) string {
+	if v == "" {
+		return "open"
+	}
+	t, _ := time.Parse(time.RFC3339, v)
+	return t.Format("2006-01-02")
 }

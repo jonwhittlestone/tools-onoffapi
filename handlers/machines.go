@@ -40,6 +40,7 @@ func (h *MachineHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /machines/{id}/screentime", h.startScreentime)
 	mux.HandleFunc("DELETE /machines/{id}/screentime", h.stopScreentime)
 	mux.HandleFunc("GET /machines/{id}/screentime/log", h.getSessionLog)
+	mux.HandleFunc("GET /machines/{id}/screentime/log.csv", h.getSessionLogCSV)
 	mux.HandleFunc("POST /machines/{id}/password", h.setPassword)
 	mux.HandleFunc("POST /machines/{id}/unlock-screen", h.unlockScreen)
 	mux.HandleFunc("POST /machines/{id}/lock-screen", h.lockScreen)

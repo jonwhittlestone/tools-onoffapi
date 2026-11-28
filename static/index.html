@@ -256,6 +256,7 @@
                     ${effectiveIPLine(m)}
                     ${m.mac ? `<p><strong>MAC:</strong> ${m.mac}</p>` : ''}
                     ${m.notes ? `<p>${m.notes}</p>` : ''}
+                    ${m.has_tv_screentime ? tvPanel(m.id, m.has_session_log) : `
                     <div class="machine-actions">
                         ${m.hide_wake ? '' : `<button data-cmd="wake" onclick="action('${m.id}','wake',this)">☀️ WAKE</button>`}
                         ${m.hide_suspend ? '' : `<button data-cmd="suspend" onclick="action('${m.id}','suspend',this)">💤 SUSPEND</button>`}
@@ -269,10 +270,12 @@
                         <span class="status" id="status-${m.id}"></span>
                     </div>
                     ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m)) : ''}
-                    ${m.has_volume ? volumePanel(m.id) : ''}
+                    ${m.has_volume ? volumePanel(m.id) : ''}`}
                 </div>
             `).join('');
             machines.forEach(m => {
+                // TVs have no SSH or ping: their card is driven by /tv/state polls instead.
+                if (m.has_tv_screentime) { startTVPoll(m.id); return; }
                 pollState(m.id);
                 screentimeUsersByMachine[m.id] = allScreentimeUsers(m);
                 if (m.has_screentime) {
@@ -631,6 +634,113 @@
                 }
             } else if (apiKey) {
                 showApp();
+            }
+        }
+
+        // --- TV screen time (Feature 8) ---
+        // The TV polls the server for its state; this card writes that state and
+        // shows it back. "Online" = the TV itself polled in the last 15 s.
+        // Controls stay enabled when the TV is offline: it picks the change up on
+        // its next poll (e.g. unlocking for the morning before it's switched on).
+
+        const tvPolls = {};
+
+        function tvPanel(id, hasSessionLog) {
+            return `
+            <div class="screentime-panel tv-panel">
+                <h3>TV screen time <span class="state-indicator tv-online" id="tv-online-${id}">…</span></h3>
+                <div class="st-timer-display" id="tv-display-${id}">
+                    <span class="st-countdown" id="tv-countdown-${id}">…</span>
+                    <span class="st-label" id="tv-label-${id}">checking</span>
+                </div>
+                <div class="screentime-presets">
+                    <span>Quick:</span>
+                    ${['30m', '1h', '2h', '3h'].map(d => `<button class="preset-btn" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                </div>
+                <div class="screentime-inputs">
+                    <input type="text" id="tv-duration-${id}" placeholder="e.g. 1h30m" value="1h">
+                </div>
+                <div class="screentime-actions">
+                    <button onclick="tvAction('${id}', 'start', true)">▶ START</button>
+                    <button onclick="tvAction('${id}', 'add', '15m')">＋15 MIN</button>
+                </div>
+                <div class="screentime-actions">
+                    <button onclick="tvAction('${id}', 'lock')">🔒 LOCK NOW</button>
+                    <button onclick="tvAction('${id}', 'unlock')">🔓 UNLOCK</button>
+                </div>
+                ${hasSessionLog ? `<div class="screentime-actions"><button class="unlock-btn" onclick="openSessionLog('${id}')">📜 SESSION LOG</button></div>` : ''}
+                <span class="status" id="tv-status-${id}"></span>
+            </div>`;
+        }
+
+        function tvRender(id, s) {
+            const count = document.getElementById('tv-countdown-' + id);
+            const label = document.getElementById('tv-label-' + id);
+            const online = document.getElementById('tv-online-' + id);
+            if (!count) return;
+            const p = tvPolls[id];
+            count.classList.toggle('tv-word', s.state !== 'counting'); // "🔒 Locked" / "No limit" at a size that fits a phone
+            if (s.state === 'counting') {
+                p.remaining = s.remaining_secs;
+                count.textContent = fmtSecs(p.remaining);
+                label.textContent = 'screen time remaining';
+            } else {
+                p.remaining = null;
+                count.textContent = s.state === 'locked' ? '🔒 Locked' : 'No limit';
+                label.textContent = s.state === 'locked' ? 'until a parent adds time or unlocks' : 'nothing running';
+            }
+            if (s.online) {
+                online.textContent = '🟢 online';
+            } else if (s.last_seen) {
+                const t = new Date(s.last_seen).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+                online.textContent = `📴 not checking in (last ${t})`;
+            } else {
+                online.textContent = '📴 not checking in';
+            }
+        }
+
+        async function tvSync(id) {
+            try {
+                const res = await fetch(`./machines/${id}/tv/state`, { headers: { 'X-API-Key': apiKey } });
+                if (res.ok) tvRender(id, await res.json());
+            } catch (e) { /* keep the last view; next sync retries */ }
+        }
+
+        function startTVPoll(id) {
+            if (tvPolls[id]) { clearInterval(tvPolls[id].syncId); clearInterval(tvPolls[id].tickId); }
+            const p = tvPolls[id] = { remaining: null };
+            // Tick locally between 5 s syncs so the countdown moves every second.
+            p.tickId = setInterval(() => {
+                if (p.remaining == null) return;
+                p.remaining = Math.max(0, p.remaining - 1);
+                const el = document.getElementById('tv-countdown-' + id);
+                if (el) el.textContent = fmtSecs(p.remaining);
+                if (p.remaining === 0) tvSync(id); // server settles it to locked
+            }, 1000);
+            p.syncId = setInterval(() => tvSync(id), 5000);
+            tvSync(id);
+        }
+
+        // action: start | add | lock | unlock. duration: true = read the input, a string = fixed (＋15m).
+        async function tvAction(id, action, duration) {
+            const status = document.getElementById('tv-status-' + id);
+            const opts = { method: 'POST', headers: { 'X-API-Key': apiKey } };
+            if (duration) {
+                const d = duration === true ? document.getElementById('tv-duration-' + id).value.trim() : duration;
+                if (!d) { status.textContent = 'Enter a duration first'; return; }
+                opts.headers['Content-Type'] = 'application/json';
+                opts.body = JSON.stringify({ duration: d });
+            }
+            status.textContent = '…';
+            try {
+                const res = await fetch(`./machines/${id}/tv/${action}`, opts);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) { status.textContent = 'Error: ' + (data.error || res.status); return; }
+                status.textContent = { start: 'Started', add: 'Added 15m', lock: 'Locked', unlock: 'Unlocked' }[action]
+                    + ' — the TV follows within ~5 s';
+                tvSync(id);
+            } catch (e) {
+                status.textContent = 'Network error';
             }
         }
 

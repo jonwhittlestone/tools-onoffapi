@@ -114,3 +114,9 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
     :root:not([data-theme="light"]) .sl-stopped .sl-outcome { color: #fbbf24; }
     :root:not([data-theme="light"]) .sl-running .sl-outcome { color: #60a5fa; }
 }
+
+/* TV screen time card (Feature 8) — reuses the screentime panel styles */
+.tv-panel { margin-top: 0.5rem; border-top: none; padding-top: 0; }
+.tv-panel h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.tv-online { text-transform: none; letter-spacing: 0; font-size: 0.85rem; margin: 0; }
+.st-countdown.tv-word { font-size: 1.6rem; }

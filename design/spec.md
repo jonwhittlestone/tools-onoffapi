@@ -2604,7 +2604,7 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 31 | onoffapi | 🔴 | test: tvStore — start, add, lock, unlock, lazy lock at expiry, persist | `d16d32d` | ✅ |
 | 32 | onoffapi | 🟢 | feat: tvStore | `2829d72` | ✅ |
 | 33 | onoffapi | 🔴 | test: `/tv/state` device-token auth + `/tv/start`, `/add`, `/lock`, `/unlock` + session log + heartbeat | `71a0ae5` | ✅ |
-| 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | | ⬜ |
+| 34 | onoffapi | 🟢 | feat: TV endpoints, `front-room-tv` machine, `HasTVScreentime` | `2d30b84` | ✅ |
 | 35 | onoffapi | — | feat(ui): TV panel (presets, START, ＋15m, LOCK NOW, UNLOCK, online from heartbeat) | | ⬜ |
 | 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher | | ⬜ |
 | 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | | ⬜ |
@@ -2612,6 +2612,24 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | | ⬜ |
 | 40 | onoffapi | 🔴 | test: bedtime window (Europe/London, spans midnight, on/off), parent unlock lasts until next bedtime, `PUT /tv/bedtime` | | ⬜ |
 | 41 | onoffapi | 🟢 | feat: bedtime window, set from the dashboard as and when (start, end, on/off), shown on the TV card | | ⬜ |
+
+### Commit 35 — TV card on the dashboard
+
+**What you learn:** a card that's driven by **someone else's polling**. The dashboard never talks to the TV. It writes state to the server and reads it back, and the 🟢 online dot comes from the TV's own polls (`last_seen`), not from ping. The countdown ticks locally between 5 s syncs, the same pattern as the screentime panel.
+
+```js
+if (m.has_tv_screentime) { startTVPoll(m.id); return; }   // no SSH, no ping for TVs
+...
+online.textContent = s.online ? '🟢 online' : `📴 not checking in (last ${t})`;
+```
+
+Checked against the real Go server running locally (not stubs):
+- START 1h, then ＋15m, gave 75 min (`01:14:54` on the card).
+- A device-token poll turned the dot 🟢. The device token on `/tv/unlock` was refused with **401** through the real middleware.
+- The session log showed one running session planned at 75 min.
+- The locked state renders at 390px.
+
+Fix made during this check: the action buttons are uppercased, so "＋15m" showed as "＋15M", which reads like megabytes. It's now "＋15 MIN".
 
 ### Commit 31 🔴 — tvStore tests
 

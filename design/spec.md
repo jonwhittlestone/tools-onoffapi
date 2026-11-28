@@ -2660,7 +2660,11 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | | ⬜ |
 | 45 | onoffapi | — | feat(ui): "Until HH:MM ▶" replaces the 2h/3h presets: a 24-hour end time becomes a countdown (e.g. 08:30 at 07:00 → 90m); tomorrow if passed; correct across clock changes | `a245946` | ✅ |
 | 46 | onoffapi | 🔴🟢 | fix: saving bedtime clears the override so it applies tonight (Commit 44 finding) | `a97e685` → `b60c62a` | ✅ |
-| 47 | onoffapi | — | feat(ui): TV card on a two-column grid (equal-height controls), bedtime in a collapsed `<details>` with a one-line summary, short one-per-line notes ("Bedtime paused until 18:30 tomorrow"), IP line dropped for TVs (Jon: "wonky… doesn't adhere to a grid… text is clumsy") | | ⬜ |
+| 47 | onoffapi | — | feat(ui): TV card on a two-column grid (equal-height controls), bedtime in a collapsed `<details>` with a one-line summary, short one-per-line notes ("Bedtime paused until 18:30 tomorrow"), IP line dropped for TVs (Jon: "wonky… doesn't adhere to a grid… text is clumsy") | `b801afe` | ✅ |
+| 48 | onoffapi | 🔴 | test: `total_secs` follows START and ＋time | `5a78979` | ✅ |
+| 49 | onoffapi | 🟢 | feat: `total_secs` in the TV reply | `9fe6787` | ✅ |
+| 50 | tv app | 🔴 | test: box fades from 15% to full at 5:00 left, relative to the timer's length | `8eda1ca` (tv) | ✅ |
+| 51 | tv app | 🟢 | feat: fade-in via `TimerStyle.opacity`, in the label's 10 s steps | `7a71005` (tv) | ✅ |
 
 ### Commit 35 — TV card on the dashboard
 

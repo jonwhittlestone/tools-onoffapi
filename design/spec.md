@@ -2638,6 +2638,15 @@ Workaround until then: press 🔓 UNLOCK on the dashboard after using the code.
   1. The parent code doesn't update the dashboard (logged above, with the fix proposed).
   2. **On Jon's phone the TV card overflows the right edge.** ＋15 MIN, UNLOCK and the countdown box are clipped (large-text setting; my 390px headless render fitted). Fix: let the action rows and the timer row wrap (`flex-wrap`, `min-width: 0`). Planned with the bedtime UI in Commit 41.
 
+### Commit 44: final smoke test (2026-11-28, 21:13–21:40), passed
+
+- **`TV_PARENT_CODE`**: copied from COUNT-US-DOWN on the TV and written straight into doylestonex's `.env`, never shown. COUNT-US-DOWN had no saved code (`run-as` worked, and there was no `lock.xml`), so it's the default. The TV receives `parent_code` and dashboard reads don't.
+- **Check 1, code → dashboard ✅**: the TV logged `parent code entered` and `code-unlock reported: HTTP 200`. The card showed No limit and "Unlocked with the code on the TV".
+- **Check 2, bedtime ✅** (after the Commit 46 fix): Save gave `locked · bedtime` with the override cleared and the TV lock showing. UNLOCK gave `idle` with an override until 18:30 tomorrow, and the lock left the TV. ⚠️ Run by me via the API: someone had Beeb open on the "Me" profile (browsing, not playing) and was locked out for about 17 s. I should have checked the screen first.
+- **Check 3, Until ✅**: a countdown to 21:19 (109 s) started and ran on the TV.
+- **Fade-in ✅** (Commits 48–51): a 1 h timer shows the box at ~15%. A 4 min timer is at full strength and pulsing (5:00 to 3:00 window).
+- **Follow-up idea:** the bedtime lock says "Screen time is up". It could say "It's bedtime · see you at 05:30" (the reason is already in the reply).
+
 ### Commit plan tracker
 
 Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-screentime`.
@@ -2657,7 +2666,7 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 41 | onoffapi | 🟢 | feat: all of 40; card: bedtime controls, LOCK NOW **removed** (a 1 s timer locks; `/tv/lock` endpoint kept), ■ STOP TIMER / 🔓 UNLOCK by state in its place, 🌙 bedtime + "unlocked with the code on the TV", phone wrap fix | `4a04b1e` | ✅ |
 | 42 | tv app | 🔴 | test: code-unlock report — sent on code entry, queued while offline, sent once on reconnect | `63f41b5` (tv) | ✅ |
 | 43 | tv app | 🟢 | feat: TvService reports code-unlocks to `POST /tv/code-unlock` | `4cc125d` (tv) | ✅ |
-| 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | | ⬜ |
+| 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | smoke 21:40 | ✅ |
 | 45 | onoffapi | — | feat(ui): "Until HH:MM ▶" replaces the 2h/3h presets: a 24-hour end time becomes a countdown (e.g. 08:30 at 07:00 → 90m); tomorrow if passed; correct across clock changes | `a245946` | ✅ |
 | 46 | onoffapi | 🔴🟢 | fix: saving bedtime clears the override so it applies tonight (Commit 44 finding) | `a97e685` → `b60c62a` | ✅ |
 | 47 | onoffapi | — | feat(ui): TV card on a two-column grid (equal-height controls), bedtime in a collapsed `<details>` with a one-line summary, short one-per-line notes ("Bedtime paused until 18:30 tomorrow"), IP line dropped for TVs (Jon: "wonky… doesn't adhere to a grid… text is clumsy") | `b801afe` | ✅ |

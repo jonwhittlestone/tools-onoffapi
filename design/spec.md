@@ -2735,6 +2735,16 @@ func (s *tvStore) settle(id string, now time.Time) tvState {
 
 ---
 
+## Feature 9 — Collapsible cards + search (2026-11-28)
+
+> can all cards on onoffapi be expandable/contract, and by default on page load they're not expanded. There is a search box that loads with focus, and typing "fr" would go to the matching card and expand it. (If two cards match "tv": show and expand both.)
+
+- Cards load **collapsed** to one line: the name, a status badge (🟢/🔴/💤 for machines; for TVs, 🟢/📴 plus the countdown, 🌙 bedtime, 🔒 locked or no limit) and a chevron. Tap or Enter/Space toggles.
+- A **search box, focused on load**. It matches name or id as you type: non-matching cards are hidden and **every** match is expanded ("tv" opens both TVs). An empty box (or Esc) shows all cards again, collapsed. Enter scrolls to the first match. The search is re-applied after a re-render (network-mode switch).
+- Polling and controls are unchanged. Hidden cards keep updating, so a card is current when it opens.
+- Checks: the filter logic was run in Node against stand-in cards (6 cases: empty, "fr", "tv", case and spaces, no match, cleared). The collapsed layout was checked in dark mode at 390px.
+- Not done here: moving the laptop cards onto the TV card's grid (follow-up).
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

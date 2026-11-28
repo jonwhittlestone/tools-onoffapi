@@ -24,6 +24,8 @@
                 <option value="lan">🏠 LAN only</option>
             </select>
             <button id="theme-toggle">🌓</button> <button id="logout">Logout</button></h1>
+        <input type="search" id="card-search" placeholder="Search… e.g. fr" autocomplete="off" aria-label="Search machines"
+               oninput="filterCards(this.value)" onkeydown="cardSearchKey(event)">
         <div id="machines"></div>
     </div>
 
@@ -84,6 +86,47 @@
             } else {
                 indicator.textContent = '🔴 offline';
                 indicator.className = 'state-indicator';
+            }
+            setBadge(machineId, indicator.textContent);
+        }
+
+        // --- Collapsible cards + search ---
+        // Cards load collapsed. The header shows a one-line status badge so a collapsed card
+        // still says whether it's online (or, for a TV, what it's doing).
+
+        function setBadge(id, text) {
+            const b = document.getElementById('badge-' + id);
+            if (b) b.textContent = text;
+        }
+
+        function setCardOpen(card, open) {
+            card.classList.toggle('collapsed', !open);
+            card.querySelector('.card-head').setAttribute('aria-expanded', String(open));
+        }
+
+        function toggleCard(head) {
+            const card = head.closest('.machine');
+            setCardOpen(card, card.classList.contains('collapsed'));
+        }
+
+        // Typing shows only the matching cards, each expanded ("tv" → both TV cards).
+        // An empty search shows every card again, collapsed.
+        function filterCards(query) {
+            const q = query.trim().toLowerCase();
+            document.querySelectorAll('#machines .machine').forEach(card => {
+                const match = !q || card.dataset.search.includes(q);
+                card.style.display = match ? '' : 'none';
+                setCardOpen(card, Boolean(q) && match);
+            });
+        }
+
+        function cardSearchKey(e) {
+            if (e.key === 'Escape') {
+                e.target.value = '';
+                filterCards('');
+            } else if (e.key === 'Enter') {
+                const first = [...document.querySelectorAll('#machines .machine')].find(c => c.style.display !== 'none');
+                if (first) first.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }
         }
 
@@ -251,8 +294,14 @@
             }
             const machines = await res.json();
             document.getElementById('machines').innerHTML = machines.map(m => `
-                <div class="machine">
-                    <h2>${m.name}</h2>
+                <div class="machine collapsed" data-search="${(m.name + ' ' + m.id).toLowerCase()}">
+                    <div class="card-head" role="button" tabindex="0" aria-expanded="false"
+                         onclick="toggleCard(this)" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCard(this); }">
+                        <h2>${m.name}</h2>
+                        <span class="card-badge" id="badge-${m.id}"></span>
+                        <span class="card-chevron" aria-hidden="true">▸</span>
+                    </div>
+                    <div class="card-body">
                     ${m.has_tv_screentime ? '' : effectiveIPLine(m)}
                     ${m.mac ? `<p><strong>MAC:</strong> ${m.mac}</p>` : ''}
                     ${m.notes ? `<p>${m.notes}</p>` : ''}
@@ -271,8 +320,13 @@
                     </div>
                     ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m)) : ''}
                     ${m.has_volume ? volumePanel(m.id) : ''}`}
+                    </div>
                 </div>
             `).join('');
+            // Collapsed on load; re-apply any search already typed (e.g. after a network-mode re-render).
+            filterCards(document.getElementById('card-search').value);
+            const search = document.getElementById('card-search');
+            if (document.activeElement !== search) search.focus();
             machines.forEach(m => {
                 // TVs have no SSH or ping: their card is driven by /tv/state polls instead.
                 if (m.has_tv_screentime) { startTVPoll(m.id); return; }
@@ -731,6 +785,9 @@
                 document.getElementById('tv-bed-on-' + id).checked = s.bedtime.enabled;
                 p.bedFilled = true;
             }
+            const what = s.state === 'counting' ? fmtSecs(s.remaining_secs)
+                : s.reason === 'bedtime' ? '🌙 bedtime' : s.state === 'locked' ? '🔒 locked' : 'no limit';
+            setBadge(id, `${s.online ? '🟢' : '📴'} ${what}`);
             if (s.online) {
                 online.textContent = '🟢 online';
             } else if (s.last_seen) {

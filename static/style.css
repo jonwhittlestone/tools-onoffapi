@@ -140,3 +140,15 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .tv-bedtime[open] { padding-bottom: 0.75rem; }
 .tv-label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--muted); }
 .tv-check { display: flex; align-items: center; gap: 0.5rem; height: var(--tv-h); font-size: 1rem; }
+
+/* Collapsible cards + search */
+#card-search { box-sizing: border-box; width: 100%; margin: 0.25rem 0 0.5rem; padding: 0.6rem 0.75rem; font-size: 1rem;
+               background: var(--bg); color: var(--fg); border: 1px solid var(--card-border); border-radius: 6px; }
+.card-head { display: flex; align-items: center; gap: 0.75rem; cursor: pointer; user-select: none; }
+.card-head h2 { margin: 0; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.card-badge { font-size: 0.85rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.card-chevron { color: var(--muted); transition: transform 0.15s; }
+.machine:not(.collapsed) .card-chevron { transform: rotate(90deg); }
+.machine.collapsed .card-body { display: none; }
+.card-body { margin-top: 0.5rem; }
+.machine.collapsed { padding-top: 0.75rem; padding-bottom: 0.75rem; }

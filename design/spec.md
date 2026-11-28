@@ -2380,6 +2380,8 @@ Branch: `feature/screentime-session-log`
 
 Then: deploy to doylestonex → smoke test → push → PR → CI green → merge → pull `main`, delete branch.
 
+**Fix — LOG unavailable while offline (2026-11-28, after PR #42):** Jon spotted that the 📜 LOG button sat inside `.screentime-panel`, and the dashboard hides that whole panel when the machine is unreachable. So the log disappeared exactly when the laptop was off, even though the log is stored on the server and never needs the laptop. Moved it to the card's main `.machine-actions` column as `📜 SESSION LOG`, with **no** `data-cmd`, so the reachability code never disables it.
+
 **Deploy + smoke test (2026-11-28):** deployed to doylestonex at Commit 30, health check green. Live read-only checks against the public URL all passed:
 - `joseph-laptop` returns `has_session_log: true`, and `doylestone440` doesn't have the flag.
 - `/screentime/log` returns `{"sessions":[]}`.

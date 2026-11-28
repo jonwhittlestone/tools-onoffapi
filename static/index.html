@@ -261,10 +261,14 @@
                         ${m.hide_suspend ? '' : `<button data-cmd="suspend" onclick="action('${m.id}','suspend',this)">💤 SUSPEND</button>`}
                         <button data-cmd="shutdown" onclick="action('${m.id}','shutdown',this)">🌙 SHUTDOWN</button>
                         <button data-cmd="lock-screen" onclick="action('${m.id}','lock-screen',this)">🔒 LOCK SCREEN</button>
+                        ${/* No data-cmd on purpose: the log lives on the server, so it must
+                             stay usable when the machine is offline (reachability only
+                             disables data-cmd buttons and hides .screentime-panel). */ ''}
+                        ${m.has_session_log ? `<button class="unlock-btn" onclick="openSessionLog('${m.id}')">📜 SESSION LOG</button>` : ''}
                         <span class="state-indicator"></span>
                         <span class="status" id="status-${m.id}"></span>
                     </div>
-                    ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m), m.has_session_log) : ''}
+                    ${m.has_screentime ? screentimePanel(m.id, allScreentimeUsers(m)) : ''}
                     ${m.has_volume ? volumePanel(m.id) : ''}
                 </div>
             `).join('');
@@ -359,7 +363,7 @@
             }
         }
 
-        function screentimePanel(id, users, hasSessionLog) {
+        function screentimePanel(id, users) {
             const userTabs = (users && users.length > 1) ? `
                 <div class="screentime-tabs" role="tablist">
                     ${users.map((u, i) => `<button type="button" class="screentime-tab${i === 0 ? ' active' : ''}" data-user="${u.id}" onclick="switchScreentimeUser('${id}','${u.id}')">${u.id}</button>`).join('')}
@@ -405,7 +409,6 @@
                 </div>
                 <div class="screentime-actions">
                     <button id="st-unlockscreen-${id}" class="unlock-btn" onclick="unlockScreen('${id}')">🌞 UNLOCK SCREEN</button>
-                    ${hasSessionLog ? `<button class="unlock-btn" onclick="openSessionLog('${id}')">📜 LOG</button>` : ''}
                 </div>
                 <div class="password-inputs">
                     <input type="password" id="st-newpw-${id}" placeholder="New password">

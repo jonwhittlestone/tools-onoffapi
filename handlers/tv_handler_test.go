@@ -213,7 +213,7 @@ func TestTVMachine_FlagSetAndTokenNeverSerialised(t *testing.T) {
 
 // --- middleware: the device token opens exactly one door ---
 
-func TestRequireAPIKey_DeviceTokenOnlyOpensTVStateGet(t *testing.T) {
+func TestRequireAPIKey_DeviceTokenOpensOnlyTheTVsTwoDoors(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	mw := RequireAPIKey("secret", inner)
 
@@ -221,8 +221,11 @@ func TestRequireAPIKey_DeviceTokenOnlyOpensTVStateGet(t *testing.T) {
 		method, path string
 		want         int
 	}{
-		{"GET", "/machines/front-room-tv/tv/state", http.StatusOK}, // handler checks the token itself
+		{"GET", "/machines/front-room-tv/tv/state", http.StatusOK},        // handler checks the token itself
+		{"POST", "/machines/front-room-tv/tv/code-unlock", http.StatusOK}, // the second, and last, door
 		{"POST", "/machines/front-room-tv/tv/unlock", http.StatusUnauthorized},
+		{"PUT", "/machines/front-room-tv/tv/bedtime", http.StatusUnauthorized},
+		{"GET", "/machines/front-room-tv/tv/code-unlock", http.StatusUnauthorized},
 		{"POST", "/machines/front-room-tv/tv/state", http.StatusUnauthorized},
 		{"GET", "/machines", http.StatusUnauthorized},
 		{"POST", "/machines/doylestone02/shutdown", http.StatusUnauthorized},

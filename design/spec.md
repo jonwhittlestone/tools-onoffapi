@@ -2610,6 +2610,34 @@ Taken from `tools-screentime-gnome-extension` (`screentime-timer.py` and `gnome4
 
 Tests: Commit 36 (`TimerStyle`: 10 s rounding, pulse windows, colour thresholds, size constants). Built: Commit 37.
 
+### Smoke test finding (2026-11-28, Commit 39): parent code leaves the dashboard saying "locked"
+
+> but i did unlock with the remote code yet the dashboard still says locked
+
+**Cause:** by design so far, the D-pad code dismissed the lock **on the TV only** (so it works offline) and never told the server. The server and dashboard stayed `locked` while the TV was unlocked. TV log: `parent code entered; dismissed until the next dashboard action or bedtime`. Server: `{"state":"locked"}`.
+
+**Fix (proposed, to build alongside bedtime):**
+- When the code is entered, the TV also calls `POST /machines/{id}/tv/code-unlock` with its device token. The server goes `idle`, `rev` is bumped, and the session is finished in the log. The dashboard shows "unlocked on the TV with the parent code".
+- If the TV is offline, it queues the call and sends it on reconnect.
+- **Trade-off:** the device token gets a second door (code-unlock, as well as reading state). The token lives in app-private storage, which can't be read without adb, so the kids can't use it. The code stays the real gate. The middleware test grows to cover exactly these two doors.
+
+Workaround until then: press 🔓 UNLOCK on the dashboard after using the code.
+
+### Commit 39: deployed and smoke-tested on the front-room TV (2026-11-28, 20:35–20:48)
+
+- **Server:** `FRONT_ROOM_TV_TOKEN` was generated on doylestonex itself (48 hex chars, `.env` backed up first, never printed). onoffapi was deployed from `feature/tv-screentime`, health green. Live checks:
+  - the token is never in the machine JSON;
+  - a wrong token gets 401, the right token reads the state;
+  - the token on `/tv/unlock` gets **401**, and on `/machines` gets **401**.
+- **TV:** `make install` then `make provision` (token read over ssh). `TvService` runs in the foreground, and the server saw `last_seen` advancing every ~5–10 s.
+- **With Jon at the TV:**
+  - A 70 s countdown over live playback. The box is bigger and the caption legible, it moves in 10 s steps, turns yellow and pulses at 1:00, and goes amber at 0:30. The video kept playing ✅
+  - The lock at 0:00 stopped the video. Back and Home were blocked, and the parent code dismissed it ✅ (TV log: `parent code entered…`). The session log recorded the 70 s and 10 s sessions as completed.
+  - **Power cut:** a 10 min countdown, then the Thomson box unplugged. The dashboard showed `📴 not checking in (last 20:45)` with the server countdown still running. On power-up the **box came back by itself**, and the server showed `online` again with 418 s left ✅ **adb couldn't reconnect** (`Connection refused`, because wireless debugging's port was gone after the reboot), and the app didn't need it. That's the point of the design.
+- **Findings:**
+  1. The parent code doesn't update the dashboard (logged above, with the fix proposed).
+  2. **On Jon's phone the TV card overflows the right edge.** ＋15 MIN, UNLOCK and the countdown box are clipped (large-text setting; my 390px headless render fitted). Fix: let the action rows and the timer row wrap (`flex-wrap`, `min-width: 0`). Planned with the bedtime UI in Commit 41.
+
 ### Commit plan tracker
 
 Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-screentime`.
@@ -2624,9 +2652,12 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 36 | tv app | 🔴 | test: `TvState` parsing and decisions, offline rules (cached bedtime), parent D-pad code matcher, GNOME look (10 s steps, pulse windows, colours, size) | `4eb14c9` (tv) | ✅ |
 | 37 | tv app | 🟢 | feat: `TvService` (HTTPS, token, backoff, offline rules, parent code) + `BootReceiver` | `f7bbffc` (tv) | ✅ |
 | 38 | tv app | — | devex: `make provision`, README, CI | `99c8866` (tv) | ✅ |
-| 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | | ⬜ |
-| 40 | onoffapi | 🔴 | test: bedtime window (Europe/London, spans midnight, on/off), parent unlock lasts until next bedtime, `PUT /tv/bedtime` | | ⬜ |
-| 41 | onoffapi | 🟢 | feat: bedtime window, set from the dashboard as and when (start, end, on/off), shown on the TV card | | ⬜ |
+| 39 | both | — | deploy, install on the front-room TV, smoke test (including a reboot) | deployed 20:35 | ✅ |
+| 40 | onoffapi | 🔴 | test: bedtime (Europe/London, spans midnight, BST, off by default), morning override, `rev`, `parent_code` to the TV only, `PUT /tv/bedtime`, `POST /tv/code-unlock` (device token) | | ⬜ |
+| 41 | onoffapi | 🟢 | feat: all of 40; card gets bedtime controls, ■ STOP TIMER / 🔓 UNLOCK by state, 🌙 bedtime + "unlocked with the code on the TV", phone wrap fix | | ⬜ |
+| 42 | tv app | 🔴 | test: code-unlock report — sent on code entry, queued while offline, sent once on reconnect | | ⬜ |
+| 43 | tv app | 🟢 | feat: TvService reports code-unlocks to `POST /tv/code-unlock` | | ⬜ |
+| 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | | ⬜ |
 
 ### Commit 35 — TV card on the dashboard
 

@@ -75,7 +75,7 @@ func TestTVStore_LockNow(t *testing.T) {
 func TestTVStore_UnlockGoesIdle(t *testing.T) {
 	s := newTVStore("")
 	s.lock(tv)
-	s.unlock(tv)
+	s.unlock(tv, t0)
 
 	if got := s.get(tv, t0); got.State != "idle" {
 		t.Errorf("want idle, got %+v", got)

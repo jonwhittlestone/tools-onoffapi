@@ -89,8 +89,9 @@ func (b tvBedtime) nextStart(now time.Time) time.Time {
 // unless a parent acted during it (OverrideUntil = the next bedtime start).
 type tvState struct {
 	State          string     `json:"state"`
-	EndsAt         *time.Time `json:"ends_at,omitempty"` // only while counting
-	Rev            int64      `json:"rev"`               // bumped by every change; the TV keys code dismissals on it
+	EndsAt         *time.Time `json:"ends_at,omitempty"`    // only while counting
+	TotalSecs      int        `json:"total_secs,omitempty"` // the countdown's full length (START + any ＋time)
+	Rev            int64      `json:"rev"`                  // bumped by every change; the TV keys code dismissals on it
 	Bedtime        *tvBedtime `json:"bedtime,omitempty"`
 	OverrideUntil  *time.Time `json:"override_until,omitempty"`
 	CodeUnlockedAt *time.Time `json:"code_unlocked_at,omitempty"` // last unlocked with the parent code on the TV
@@ -100,7 +101,8 @@ type tvState struct {
 type tvView struct {
 	State          string     `json:"state"`
 	RemainingSecs  int        `json:"remaining_secs,omitempty"`
-	Reason         string     `json:"reason,omitempty"` // "bedtime" when bedtime is what's locking it
+	TotalSecs      int        `json:"total_secs,omitempty"` // so the TV can fade its box in across the session
+	Reason         string     `json:"reason,omitempty"`     // "bedtime" when bedtime is what's locking it
 	Rev            int64      `json:"rev"`
 	Bedtime        *tvBedtime `json:"bedtime,omitempty"`
 	OverrideUntil  *time.Time `json:"override_until,omitempty"`
@@ -121,6 +123,7 @@ func (st tvState) view(now time.Time) tvView {
 	}
 	if v.State == "counting" && st.EndsAt != nil {
 		v.RemainingSecs = int(st.EndsAt.Sub(now).Seconds())
+		v.TotalSecs = st.TotalSecs
 	}
 	return v
 }
@@ -162,6 +165,7 @@ func (s *tvStore) start(id string, d time.Duration, now time.Time) {
 	s.change(id, now, func(st *tvState) {
 		end := now.Add(d)
 		st.State, st.EndsAt, st.CodeUnlockedAt = "counting", &end, nil
+		st.TotalSecs = int(d.Seconds())
 	})
 }
 
@@ -171,11 +175,11 @@ func (s *tvStore) add(id string, d time.Duration, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.change(id, now, func(st *tvState) {
-		end := now.Add(d)
+		end, total := now.Add(d), int(d.Seconds())
 		if st.State == "counting" && st.EndsAt != nil {
-			end = st.EndsAt.Add(d)
+			end, total = st.EndsAt.Add(d), st.TotalSecs+int(d.Seconds())
 		}
-		st.State, st.EndsAt, st.CodeUnlockedAt = "counting", &end, nil
+		st.State, st.EndsAt, st.CodeUnlockedAt, st.TotalSecs = "counting", &end, nil, total
 	})
 }
 

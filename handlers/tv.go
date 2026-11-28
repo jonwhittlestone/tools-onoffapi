@@ -91,6 +91,7 @@ func (h *MachineHandler) getTVState(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.State == "counting" {
 		resp["remaining_secs"] = v.RemainingSecs
+		resp["total_secs"] = v.TotalSecs
 	}
 	if v.Reason != "" {
 		resp["reason"] = v.Reason

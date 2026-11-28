@@ -1,4 +1,4 @@
-.PHONY: run build test fmt lint clean docker-build docker-up docker-down deploy set-remote-env show-remote-env
+.PHONY: run build test fmt lint clean docker-build docker-up docker-down deploy set-remote-env show-remote-env show-session-log
 
 BINARY=bin/onoffapi
 PORT?=8080
@@ -87,3 +87,7 @@ set-remote-env:
 # List keys (not values) currently set in the remote .env
 show-remote-env:
 	@ssh $(REMOTE_HOST) "cut -d= -f1 $(REMOTE_ENV_FILE)"
+
+# Dump the raw screentime session log (Feature 7) from the live server
+show-session-log:
+	@ssh $(REMOTE_HOST) "jq . /home/admin/onoffapi-data/screentime-sessions.json 2>/dev/null || echo 'no sessions logged yet'"

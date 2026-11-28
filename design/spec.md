@@ -2375,7 +2375,7 @@ Branch: `feature/screentime-session-log`
 | 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | `5e86593` | ✅ |
 | 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | `e0bda52` | ✅ |
 | 28 | 🟢 | feat: CSV export endpoint | `13e7614` | ✅ |
-| 29 | — | feat(ui): 📜 LOG button + `<dialog>` modal grouped by day, date range search, ⬇ CSV | | ⬜ |
+| 29 | — | feat(ui): 📜 LOG button + `<dialog>` modal grouped by day, date range search, ⬇ CSV | `b77225f` | ✅ |
 | 30 | — | docs: README endpoints + diagram, `make show-session-log` | | ⬜ |
 
 Then: deploy to doylestonex → smoke test → push → PR → CI green → merge → pull `main`, delete branch.

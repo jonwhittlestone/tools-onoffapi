@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -167,4 +169,51 @@ func (l *sessionLog) load() {
 	if err := json.Unmarshal(b, &l.entries); err != nil {
 		log.Printf("sessionlog: failed to parse: %v", err)
 	}
+}
+
+// --- HTTP ---
+
+// requestError carries an HTTP status alongside a message so the shared
+// request parser can serve both the JSON and CSV endpoints.
+type requestError struct {
+	status int
+	msg    string
+}
+
+// sessionsForRequest parses ?user=&from=&to= (from/to RFC3339, each
+// optional) and returns the matching sessions plus the resolved user ID.
+// Shared by the JSON and CSV endpoints so they can never disagree.
+func (h *MachineHandler) sessionsForRequest(r *http.Request) ([]sessionEntry, string, *requestError) {
+	id := r.PathValue("id")
+	m, ok := h.store.GetByID(id)
+	if !ok {
+		return nil, "", &requestError{http.StatusNotFound, "machine not found"}
+	}
+	su, ok := resolveScreentimeUser(m, r.URL.Query().Get("user"))
+	if !ok {
+		return nil, "", &requestError{http.StatusBadRequest, fmt.Sprintf("unknown screentime user %q", r.URL.Query().Get("user"))}
+	}
+	var bounds [2]time.Time
+	for i, name := range []string{"from", "to"} {
+		v := r.URL.Query().Get(name)
+		if v == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return nil, "", &requestError{http.StatusBadRequest, name + " must be RFC3339"}
+		}
+		bounds[i] = t
+	}
+	return h.sessionLog.list(id, su.ID, bounds[0], bounds[1], time.Now()), su.ID, nil
+}
+
+// getSessionLog handles GET /machines/{id}/screentime/log
+func (h *MachineHandler) getSessionLog(w http.ResponseWriter, r *http.Request) {
+	sessions, _, rerr := h.sessionsForRequest(r)
+	if rerr != nil {
+		writeError(w, rerr.status, rerr.msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
 }

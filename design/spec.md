@@ -2371,7 +2371,7 @@ Branch: `feature/screentime-session-log`
 |---|-----|--------|-----|--------|
 | 23 | 🔴 | test: session log store (record, finish, lazy-complete, date window, prune, persist) | `9b11470` | ✅ |
 | 24 | 🟢 | feat: session log store | `914c21b` | ✅ |
-| 25 | 🔴 | test: `GET /machines/{id}/screentime/log` (incl. `from`/`to` filter) + start/stop wiring | | ⬜ |
+| 25 | 🔴 | test: `GET /machines/{id}/screentime/log` (incl. `from`/`to` filter) + start/stop wiring | `595fe5c` | ✅ |
 | 26 | 🟢 | feat: log endpoint with date filter, record on start/stop/CLI-stop, `HasSessionLog` flag | | ⬜ |
 | 27 | 🔴 | test: `GET .../screentime/log.csv` (header row, filter, Content-Disposition) | | ⬜ |
 | 28 | 🟢 | feat: CSV export endpoint | | ⬜ |
@@ -2455,7 +2455,7 @@ h.sessionLog.start(id, su.ID, req.Action, trackedSecs, startedAt)
 h.sessionLog.finish(id, su.ID, time.Now())
 
 // getScreentime, when the liveness check finds the process gone (CLI stop):
-h.sessionLog.finish(storeKeyMachine, su.ID, time.Now())
+h.sessionLog.finish(id, su.ID, time.Now())
 ```
 
 ### Commit 27 🔴 — CSV endpoint tests

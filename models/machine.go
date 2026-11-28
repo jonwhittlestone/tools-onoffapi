@@ -42,6 +42,10 @@ type Machine struct {
 	HideSuspend   bool   `json:"hide_suspend,omitempty"`
 	HasScreentime bool   `json:"has_screentime,omitempty"`
 	HasVolume     bool   `json:"has_volume,omitempty"` // shows the volume/mute dashboard controls; SSHes as SSHUser, no sudo needed (plain pactl)
+	// HasSessionLog shows the dashboard's 📜 LOG button (screentime session
+	// history modal). The backend logs every machine's sessions regardless —
+	// this only gates the UI.
+	HasSessionLog bool `json:"has_session_log,omitempty"`
 	// HasScopedPasswordSet gates password-set access for machines whose
 	// SSHUser has no general sudo (e.g. maker on doylestone440 — see
 	// IsAdmin doc comment below). Instead of `sudo -S chpasswd` (which
@@ -116,6 +120,7 @@ func NewStore() *Store {
 		HideWake:      true,
 		HideSuspend:   true,
 		HasScreentime: true,
+		HasSessionLog: true,
 		IsAdmin:       true, // joseph has sudo on his own laptop
 	})
 	// doylestone440: Ubuntu desktop (Lenovo 440), kid dev machine. SSHUser is

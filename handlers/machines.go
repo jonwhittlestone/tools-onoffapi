@@ -11,6 +11,7 @@ import (
 type MachineHandler struct {
 	store           *models.Store
 	screentimeStore *screentimeStore
+	sessionLog      *sessionLog
 	networkMode     *models.NetworkModeStore
 }
 
@@ -19,6 +20,7 @@ func NewMachineHandler(store *models.Store) *MachineHandler {
 	return &MachineHandler{
 		store:           store,
 		screentimeStore: newScreentimeStore("/app/data/screentime.json"),
+		sessionLog:      newSessionLog("/app/data/screentime-sessions.json"),
 		networkMode:     models.NewNetworkModeStore(),
 	}
 }
@@ -37,6 +39,7 @@ func (h *MachineHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /machines/{id}/screentime", h.getScreentime)
 	mux.HandleFunc("POST /machines/{id}/screentime", h.startScreentime)
 	mux.HandleFunc("DELETE /machines/{id}/screentime", h.stopScreentime)
+	mux.HandleFunc("GET /machines/{id}/screentime/log", h.getSessionLog)
 	mux.HandleFunc("POST /machines/{id}/password", h.setPassword)
 	mux.HandleFunc("POST /machines/{id}/unlock-screen", h.unlockScreen)
 	mux.HandleFunc("POST /machines/{id}/lock-screen", h.lockScreen)

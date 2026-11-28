@@ -325,6 +325,7 @@ func (h *MachineHandler) getScreentime(w http.ResponseWriter, r *http.Request) {
 		running, err := screentimeIsRunning(su.SSHUser, su.SSHKeyPath, ip, statePath)
 		if err == nil && !running {
 			h.screentimeStore.clear(storeKey)
+			h.sessionLog.finish(id, su.ID, time.Now()) // stopped via CLI
 			writeJSON(w, http.StatusOK, map[string]bool{"active": false})
 			return
 		}
@@ -416,6 +417,7 @@ func (h *MachineHandler) startScreentime(w http.ResponseWriter, r *http.Request)
 		totalSecs: trackedSecs,
 		action:    req.Action,
 	})
+	h.sessionLog.start(id, su.ID, req.Action, trackedSecs, startedAt)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":   "timer started",
@@ -454,6 +456,7 @@ func (h *MachineHandler) stopScreentime(w http.ResponseWriter, r *http.Request) 
 	}
 
 	h.screentimeStore.clear(screentimeStoreKey(id, su))
+	h.sessionLog.finish(id, su.ID, time.Now())
 	writeJSON(w, http.StatusOK, map[string]string{"status": "timer stopped"})
 }
 

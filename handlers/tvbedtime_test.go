@@ -190,3 +190,18 @@ func TestTVStore_BedtimeRevOverridePersist(t *testing.T) {
 		t.Errorf("want bedtime, rev 2 and the override to survive a restart, got %+v", got)
 	}
 }
+
+// Saving bedtime re-arms it now: after an evening unlock, a parent can put
+// bedtime back on tonight from the card (smoke-test finding, Commit 44).
+func TestBedtime_SavingClearsTheOverride(t *testing.T) {
+	s := newBedtimeStore(t)
+	s.unlock(tv, london(2026, 11, 28, 19, 0))
+	if got := s.get(tv, london(2026, 11, 28, 19, 5)); got.State != "idle" {
+		t.Fatalf("19:05 after unlock: want idle, got %+v", got)
+	}
+	s.setBedtime(tv, frontRoomBedtime, london(2026, 11, 28, 19, 10))
+	got := s.get(tv, london(2026, 11, 28, 19, 11))
+	if got.State != "locked" || got.Reason != "bedtime" || got.OverrideUntil != nil {
+		t.Errorf("19:11 after saving bedtime: want locked for bedtime, no override, got %+v", got)
+	}
+}

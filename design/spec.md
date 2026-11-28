@@ -2658,6 +2658,7 @@ Branch: `feature/tv-screentime`. Android commits (36–38) are in `tools-tv-scre
 | 42 | tv app | 🔴 | test: code-unlock report — sent on code entry, queued while offline, sent once on reconnect | `63f41b5` (tv) | ✅ |
 | 43 | tv app | 🟢 | feat: TvService reports code-unlocks to `POST /tv/code-unlock` | `4cc125d` (tv) | ✅ |
 | 44 | both | — | deploy, set `TV_PARENT_CODE` and front-room bedtime 18:30 → 05:30, smoke test (bedtime, morning override, code-unlock on the dashboard) | | ⬜ |
+| 45 | onoffapi | — | feat(ui): "Until HH:MM ▶" replaces the 2h/3h presets: a 24-hour end time becomes a countdown (e.g. 08:30 at 07:00 → 90m); tomorrow if passed; correct across clock changes | | ⬜ |
 
 ### Commit 35 — TV card on the dashboard
 

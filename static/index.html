@@ -655,7 +655,16 @@
                 </div>
                 <div class="screentime-presets">
                     <span>Quick:</span>
-                    ${['30m', '1h', '2h', '3h'].map(d => `<button class="preset-btn" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                    ${['30m', '1h'].map(d => `<button class="preset-btn" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                </div>
+                <div class="tv-until">
+                    ${/* Absolute end time, 24-hour, e.g. 08:30 at 07:00 → a 90m countdown.
+                         Plain text (not type=time) so it's 24-hour whatever the phone's locale. */ ''}
+                    <label for="tv-until-${id}">Until</label>
+                    <input type="text" id="tv-until-${id}" inputmode="numeric" maxlength="5" placeholder="08:30"
+                           autocomplete="off" oninput="tvUntilPreview('${id}')">
+                    <button class="preset-btn" onclick="tvStartUntil('${id}')">▶</button>
+                    <span class="tv-until-preview" id="tv-until-preview-${id}"></span>
                 </div>
                 <div class="screentime-inputs">
                     <input type="text" id="tv-duration-${id}" placeholder="e.g. 1h30m" value="1h">
@@ -749,6 +758,34 @@
             }, 1000);
             p.syncId = setInterval(() => tvSync(id), 5000);
             tvSync(id);
+        }
+
+        // "08:30" / "0830" → seconds from now until that time on the phone's clock (London),
+        // tomorrow if it's already passed today. null if it isn't a valid 24-hour time.
+        function tvUntilSecs(text, now = new Date()) {
+            const m = /^([01]\d|2[0-3]):?([0-5]\d)$/.exec(text.trim());
+            if (!m) return null;
+            const target = new Date(now);
+            target.setHours(Number(m[1]), Number(m[2]), 0, 0);
+            if (target <= now) target.setDate(target.getDate() + 1);
+            return Math.round((target - now) / 1000);
+        }
+
+        function tvUntilPreview(id) {
+            const text = document.getElementById('tv-until-' + id).value;
+            const secs = tvUntilSecs(text);
+            document.getElementById('tv-until-preview-' + id).textContent =
+                secs == null ? (text.trim() ? '24-hour, e.g. 08:30' : '') : `→ ${fmtDur(secs)}`;
+        }
+
+        function tvStartUntil(id) {
+            const text = document.getElementById('tv-until-' + id).value;
+            const secs = tvUntilSecs(text);
+            if (secs == null) {
+                document.getElementById('tv-status-' + id).textContent = 'Enter a 24-hour time, e.g. 08:30';
+                return;
+            }
+            tvAction(id, 'start', secs + 's');
         }
 
         async function tvSaveBedtime(id) {

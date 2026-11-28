@@ -241,3 +241,12 @@ func TestRequireAPIKey_DeviceTokenOpensOnlyTheTVsTwoDoors(t *testing.T) {
 		}
 	}
 }
+
+func TestTVState_ReplyCarriesTotalSecs(t *testing.T) {
+	_, mux := newTVTestHandler(t)
+	tvDo(t, mux, "POST", "/machines/front-room-tv/tv/start", `{"duration":"1h"}`, nil)
+	_, out := tvDo(t, mux, "GET", "/machines/front-room-tv/tv/state", "", deviceHeaders)
+	if out["total_secs"] != float64(3600) {
+		t.Errorf("want total_secs 3600, got %v", out["total_secs"])
+	}
+}

@@ -120,3 +120,30 @@ func TestTVStore_PersistsAcrossReload(t *testing.T) {
 		t.Errorf("want locked once expired after reload, got %+v", got)
 	}
 }
+
+// total_secs is the timer's full length, so the TV can fade its box in
+// across the session (Jon: hardly noticeable at first, full by 5:00 left).
+func TestTVStore_TotalSecsFollowsStartAndAdd(t *testing.T) {
+	s := newTVStore("")
+	s.start(tv, 30*time.Minute, t0)
+	if got := s.get(tv, t0.Add(time.Minute)); got.TotalSecs != 30*60 {
+		t.Errorf("after START 30m: want total 1800, got %+v", got)
+	}
+	s.add(tv, 15*time.Minute, t0.Add(time.Minute))
+	if got := s.get(tv, t0.Add(time.Minute)); got.TotalSecs != 45*60 {
+		t.Errorf("after ＋15m while counting: want total 2700, got %+v", got)
+	}
+	s.add(tv, 10*time.Minute, t0.Add(2*time.Hour)) // long expired → locked → fresh countdown
+	if got := s.get(tv, t0.Add(2*time.Hour)); got.TotalSecs != 10*60 {
+		t.Errorf("＋10m on a locked TV: want a fresh total of 600, got %+v", got)
+	}
+}
+
+func TestTVStore_NoTotalWhenNotCounting(t *testing.T) {
+	s := newTVStore("")
+	s.start(tv, time.Minute, t0)
+	s.unlock(tv, t0)
+	if got := s.get(tv, t0); got.TotalSecs != 0 {
+		t.Errorf("idle: want no total, got %+v", got)
+	}
+}

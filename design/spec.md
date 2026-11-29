@@ -2846,10 +2846,19 @@ Branch: `feature/tv-scheduled-blocks` (onoffapi), then a v0.2 branch in `tools-t
 
 **UI check (Commit 61):** a local build at 390 px showed the list, a locked "🔒 Breakfast until 10:00" display, and the collapsed summary "3 (2 enabled)". A headless run of ＋ Add block → Save (POST) and an edit → Save (PUT) saved both to the server.
 | 61a | onoffapi | 🔴🟢 | fix: migration keeps an old bedtime override only while a block is running (found in the live data before deploy: front room had an override until 18:30 at 09:26, which would have shown "paused" all day) | `01cc6fe` → `80fe6d0` | ✅ |
-| 62 | onoffapi | — | back up `tv-state.json`, deploy, check both TVs' bedtimes migrated, enable the 11:00 block for a minute's test on one TV, then disable it | | |
-| 63 | tv app | 🔴 | test: parse `blocks`; offline enforces any enabled block on its days; code dismissal lasts until the active blocks end | | |
-| 64 | tv app | 🟢 | feat: v0.2 blocks offline | | |
-| 65 | tv app | — | install on both TVs, offline smoke test (Wi-Fi off during an enabled block) | | |
+| 62 | onoffapi | — | back up `tv-state.json`, deploy, check both TVs' bedtimes migrated, enable the 11:00 block for a minute's test on one TV, then disable it | PR #48 `e6dfeee`, deployed 09:3x | ✅ (lock test skipped) |
+| 63 | tv app | 🔴 | test: parse `blocks`; offline enforces any enabled block on its days; code dismissal lasts until the active blocks end | `5f9697c` (tv) | ✅ |
+| 64 | tv app | 🟢 | feat: v0.2 blocks offline | `a0b5f63` (tv), PR #2 `94a3522` | ✅ |
+| 65 | tv app | — | install on both TVs, offline smoke test (Wi-Fi off during an enabled block) | living room 09:43 | 🟡 front room to do |
+
+### Commit 62–65: deployed (2026-11-29)
+
+- **Backup:** `/home/admin/onoffapi-data/tv-state.json.bak-20261129-092617`. Before the deploy both TVs were counting. The front room held an old bedtime override until 18:30, which led to the 61a fix.
+- **Migration, live:** front room has Bedtime 18:30 → 05:30 and living room has Bedtime 19:30 → 06:00, both every day and enabled. Each TV also has Midday 11:00 → 14:00, disabled. Both countdowns carried on, no override was left over, and the legacy `bedtime` field is still sent.
+- **Lock test skipped (Jon):** both TVs were in use. The locking rules are covered by the store and handler tests.
+- **TV app v0.2.0:** installed on the living-room TV at 09:43. Its foreground service came back, the box was redrawn, and the server saw it online with its countdown intact.
+- **Front room:** still on v0.1.0, which keeps working because the server still sends `bedtime`. wireless debugging was off (ports open, adb "offline"), so it gets v0.2.0 next time debugging is on.
+- **Offline smoke test:** not done. Turning Wi-Fi off also cuts wireless adb. Offline rules are covered by the JVM tests (`DecideTest`, `BlockTest`).
 
 ## Deployment on doylestonex
 

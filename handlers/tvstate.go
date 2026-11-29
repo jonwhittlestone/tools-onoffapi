@@ -334,25 +334,6 @@ func (s *tvStore) deleteBlock(id, bid string, now time.Time) error {
 	})
 }
 
-// setBedtime is the old PUT /tv/bedtime, kept until the block endpoints land
-// (Commit 60): it edits the "Bedtime" block's hours, or adds one every day.
-func (s *tvStore) setBedtime(id string, b tvBedtime, now time.Time) error {
-	if err := b.validate(); err != nil {
-		return err
-	}
-	return s.editBlocks(id, now, func(st *tvState) error {
-		for i := range st.Blocks {
-			if strings.EqualFold(st.Blocks[i].Purpose, "bedtime") {
-				st.Blocks[i].Start, st.Blocks[i].End, st.Blocks[i].Enabled = b.Start, b.End, b.Enabled
-				return nil
-			}
-		}
-		st.Blocks = append(st.Blocks, tvBlock{ID: newBlockID(), Purpose: "Bedtime", Start: b.Start, End: b.End,
-			Days: append([]time.Weekday(nil), allWeek...), Enabled: b.Enabled})
-		return nil
-	})
-}
-
 // get returns the TV's state settled for now (an expired countdown is
 // rewritten to locked and saved, so restarts and other readers agree).
 func (s *tvStore) get(id string, now time.Time) tvView {

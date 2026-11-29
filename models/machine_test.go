@@ -47,7 +47,7 @@ func TestGetAll_OrderSurvivesDelete(t *testing.T) {
 func TestNewStore_SeedOrder(t *testing.T) {
 	s := NewStore()
 	got := s.GetAll()
-	want := []string{"doylestone02", "blackpants", "joseph-laptop", "doylestone440", "madebyjon", "front-room-tv"}
+	want := []string{"doylestone02", "blackpants", "joseph-laptop", "doylestone440", "madebyjon", "front-room-tv", "living-room-tv"}
 	if len(got) != len(want) {
 		t.Fatalf("expected %d seeded machines, got %d", len(want), len(got))
 	}
@@ -86,5 +86,19 @@ func TestNewStore_HomeworkheroAccountLockoutDeployed(t *testing.T) {
 	}
 	if hh.SSHUser != "homeworkhero" {
 		t.Errorf("SSHUser = %q, want \"homeworkhero\"", hh.SSHUser)
+	}
+}
+
+func TestNewStore_LivingRoomTV(t *testing.T) {
+	t.Setenv("LIVING_ROOM_TV_TOKEN", "lr-token")
+	m, ok := NewStore().GetByID("living-room-tv")
+	if !ok {
+		t.Fatal("living-room-tv is not seeded")
+	}
+	if !m.HasTVScreentime || !m.HasSessionLog || !m.HideWake || !m.HideSuspend {
+		t.Errorf("want a TV machine like front-room-tv, got %+v", m)
+	}
+	if m.IP != "192.168.0.73" || m.DeviceToken != "lr-token" {
+		t.Errorf("want IP 192.168.0.73 and the LIVING_ROOM_TV_TOKEN token, got %q / %q", m.IP, m.DeviceToken)
 	}
 }

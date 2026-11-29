@@ -216,6 +216,19 @@ func NewStore() *Store {
 		HasSessionLog:   true,
 		DeviceToken:     os.Getenv("FRONT_ROOM_TV_TOKEN"),
 	})
+	// living-room-tv: the second Thomson 240G, same app and setup as the
+	// front room, with its own token (LIVING_ROOM_TV_TOKEN in .env).
+	s.Create(Machine{
+		ID:              "living-room-tv",
+		Name:            "living-room-tv",
+		IP:              "192.168.0.73",
+		Notes:           "Living room Google TV. Screen time set from here; the TV follows within ~5 s.",
+		HideWake:        true,
+		HideSuspend:     true,
+		HasTVScreentime: true,
+		HasSessionLog:   true,
+		DeviceToken:     os.Getenv("LIVING_ROOM_TV_TOKEN"),
+	})
 	return s
 }
 

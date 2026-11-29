@@ -2745,6 +2745,37 @@ func (s *tvStore) settle(id string, now time.Time) tvState {
 - Checks: the filter logic was run in Node against stand-in cards (6 cases: empty, "fr", "tv", case and spaces, no match, cleared). The collapsed layout was checked in dark mode at 390px.
 - Not done here: moving the laptop cards onto the TV card's grid (follow-up).
 
+## Feature 10 — Living-room TV (2026-11-29)
+
+> are you able to see living room tv? i would like to install the screen time app and add the tv to onoffapi
+
+- **TV:** the living-room Thomson 240G (Android 14) at `192.168.0.73`, serial `…1877`. Wireless debugging is on, at `192.168.0.73:44415`. Screen Usage (`in.codeseed.tvusage`) is installed, and Projectivy is the launcher, like the front room.
+- **Shape:** a second `HasTVScreentime` machine, `living-room-tv`, with its own token, `LIVING_ROOM_TV_TOKEN`, in doylestonex's `.env`. No new endpoints. The middleware's two device doors already match any `/machines/{id}/tv/…`, and the handler checks the token against that machine only.
+- **Bedtime:** set from the dashboard after the install (hours to be decided). No code is needed.
+- **Left for Jon:** turn off Screen Usage's time limits on this TV, so there's one timer and one code. Keep the Play Store enabled: Screen Usage misbehaved when it was disabled (2026-11-26).
+
+```go
+// Each TV is just another seeded machine; its token comes from .env.
+s.Create(Machine{
+	ID: "living-room-tv", IP: "192.168.0.73",
+	HideWake: true, HideSuspend: true,
+	HasTVScreentime: true, HasSessionLog: true,
+	DeviceToken: os.Getenv("LIVING_ROOM_TV_TOKEN"),
+})
+```
+
+The tests pin the important property: **a token opens only its own TV**. The front-room token gets 401 on the living-room state, and vice versa. A START on one TV leaves the other idle.
+
+### Commit plan tracker
+
+Branch: `feature/living-room-tv`.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 52 | onoffapi | 🔴 | test: `living-room-tv` is seeded as a TV; tokens don't cross TVs; state is per TV | `8a33619` | ✅ |
+| 53 | onoffapi | 🟢 | feat: `living-room-tv` machine with `LIVING_ROOM_TV_TOKEN` | `63af919` | ✅ |
+| 54 | both | — | token on doylestonex, deploy, install and provision the living-room TV, smoke test | | |
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

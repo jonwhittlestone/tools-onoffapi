@@ -2772,8 +2772,8 @@ Branch: `feature/living-room-tv`.
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 52 | onoffapi | 🔴 | test: `living-room-tv` is seeded as a TV; tokens don't cross TVs; state is per TV | | |
-| 53 | onoffapi | 🟢 | feat: `living-room-tv` machine with `LIVING_ROOM_TV_TOKEN` | | |
+| 52 | onoffapi | 🔴 | test: `living-room-tv` is seeded as a TV; tokens don't cross TVs; state is per TV | `8a33619` | ✅ |
+| 53 | onoffapi | 🟢 | feat: `living-room-tv` machine with `LIVING_ROOM_TV_TOKEN` | `63af919` | ✅ |
 | 54 | both | — | token on doylestonex, deploy, install and provision the living-room TV, smoke test | | |
 
 ## Deployment on doylestonex

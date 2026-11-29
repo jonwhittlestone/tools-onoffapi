@@ -50,16 +50,22 @@ func (b tvBlock) onDay(d time.Weekday) bool {
 }
 
 // activeEnd reports whether now is inside one of the block's windows and,
-// if so, when that window ends. It checks the window that started today and,
-// for a window spanning midnight, the one that started yesterday.
+// if so, when that window ends.
 func (b tvBlock) activeEnd(now time.Time) (time.Time, bool) {
+	_, to, ok := b.activeWindow(now)
+	return to, ok
+}
+
+// activeWindow is the window now falls in: [from, to). It checks the window
+// that started today and, for one spanning midnight, the one that started yesterday.
+func (b tvBlock) activeWindow(now time.Time) (time.Time, time.Time, bool) {
 	if !b.Enabled {
-		return time.Time{}, false
+		return time.Time{}, time.Time{}, false
 	}
 	start, err1 := parseHHMM(b.Start)
 	end, err2 := parseHHMM(b.End)
 	if err1 != nil || err2 != nil || start == end {
-		return time.Time{}, false
+		return time.Time{}, time.Time{}, false
 	}
 	t := now.In(tvLocation)
 	for _, back := range []int{0, 1} {
@@ -73,8 +79,8 @@ func (b tvBlock) activeEnd(now time.Time) (time.Time, bool) {
 			to = to.AddDate(0, 0, 1) // spans midnight
 		}
 		if !now.Before(from) && now.Before(to) {
-			return to, true
+			return from, to, true
 		}
 	}
-	return time.Time{}, false
+	return time.Time{}, time.Time{}, false
 }

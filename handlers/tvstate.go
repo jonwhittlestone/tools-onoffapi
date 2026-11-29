@@ -1,10 +1,14 @@
 package handlers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	_ "time/tzdata" // bedtime is London time; the container is UTC and may have no zoneinfo
@@ -19,7 +23,9 @@ var tvLocation = func() *time.Location {
 	return loc
 }()
 
-// tvBedtime is a nightly window in London time, e.g. 18:30 → 05:30. May span midnight.
+// tvBedtime is the pre-Feature 11 nightly window. It's read from old saved
+// state (and migrated to a "Bedtime" block), and still sent to the v0.1 TV app,
+// which only knows bedtime for its offline rules.
 type tvBedtime struct {
 	Start   string `json:"start"` // "HH:MM"
 	End     string `json:"end"`   // "HH:MM"
@@ -49,35 +55,6 @@ func (b tvBedtime) validate() error {
 	return nil
 }
 
-// contains reports whether now (any zone) falls inside the window in London time.
-func (b tvBedtime) contains(now time.Time) bool {
-	if !b.Enabled {
-		return false
-	}
-	start, err1 := parseHHMM(b.Start)
-	end, err2 := parseHHMM(b.End)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	t := now.In(tvLocation)
-	m := t.Hour()*60 + t.Minute()
-	if start < end {
-		return m >= start && m < end
-	}
-	return m >= start || m < end // spans midnight
-}
-
-// nextStart is the next moment the window begins, strictly after now.
-func (b tvBedtime) nextStart(now time.Time) time.Time {
-	start, _ := parseHHMM(b.Start)
-	t := now.In(tvLocation)
-	c := time.Date(t.Year(), t.Month(), t.Day(), start/60, start%60, 0, 0, tvLocation)
-	if !c.After(now) {
-		c = c.AddDate(0, 0, 1)
-	}
-	return c
-}
-
 // tvState is the server-side truth for one TV (Feature 8). The TV app only
 // ever reads it (polling GET /tv/state) or reports a parent-code unlock.
 //
@@ -85,14 +62,18 @@ func (b tvBedtime) nextStart(now time.Time) time.Time {
 //	counting → corner countdown; the TV ticks locally between polls
 //	locked   → full-screen lock, media paused
 //
-// Bedtime is applied on read: inside the window the TV reads as locked,
-// unless a parent acted during it (OverrideUntil = the next bedtime start).
+// Blocks are applied on read: inside an enabled block's window the TV reads
+// as locked, unless a parent acted while that window was already running
+// (OverrideFrom falls inside it; OverrideUntil = the latest end of those windows).
 type tvState struct {
 	State          string     `json:"state"`
 	EndsAt         *time.Time `json:"ends_at,omitempty"`    // only while counting
 	TotalSecs      int        `json:"total_secs,omitempty"` // the countdown's full length (START + any ＋time)
 	Rev            int64      `json:"rev"`                  // bumped by every change; the TV keys code dismissals on it
-	Bedtime        *tvBedtime `json:"bedtime,omitempty"`
+	Blocks         []tvBlock  `json:"blocks,omitempty"`
+	BlocksSeeded   bool       `json:"blocks_seeded,omitempty"` // seeding (and bedtime migration) happens once
+	Bedtime        *tvBedtime `json:"bedtime,omitempty"`       // legacy: read once, migrated to a block
+	OverrideFrom   *time.Time `json:"override_from,omitempty"`
 	OverrideUntil  *time.Time `json:"override_until,omitempty"`
 	CodeUnlockedAt *time.Time `json:"code_unlocked_at,omitempty"` // last unlocked with the parent code on the TV
 }
@@ -102,23 +83,35 @@ type tvView struct {
 	State          string     `json:"state"`
 	RemainingSecs  int        `json:"remaining_secs,omitempty"`
 	TotalSecs      int        `json:"total_secs,omitempty"` // so the TV can fade its box in across the session
-	Reason         string     `json:"reason,omitempty"`     // "bedtime" when bedtime is what's locking it
+	Reason         string     `json:"reason,omitempty"`     // "block" when a scheduled block is what's locking it
+	Purpose        string     `json:"purpose,omitempty"`    // that block's purpose, e.g. "Bedtime"
+	BlockEnds      *time.Time `json:"block_ends,omitempty"` // when that block's window ends
 	Rev            int64      `json:"rev"`
-	Bedtime        *tvBedtime `json:"bedtime,omitempty"`
+	Blocks         []tvBlock  `json:"blocks"`
+	Bedtime        *tvBedtime `json:"bedtime,omitempty"` // for the v0.1 app: the Bedtime block
 	OverrideUntil  *time.Time `json:"override_until,omitempty"`
 	CodeUnlockedAt *time.Time `json:"code_unlocked_at,omitempty"`
 }
 
 func (st tvState) view(now time.Time) tvView {
-	v := tvView{State: st.State, Rev: st.Rev, Bedtime: st.Bedtime, CodeUnlockedAt: st.CodeUnlockedAt}
+	v := tvView{State: st.State, Rev: st.Rev, Blocks: st.Blocks, CodeUnlockedAt: st.CodeUnlockedAt}
 	if v.State == "" {
 		v.State = "idle"
+	}
+	if v.Blocks == nil {
+		v.Blocks = []tvBlock{}
+	}
+	for _, b := range st.Blocks {
+		if strings.EqualFold(strings.TrimSpace(b.Purpose), "bedtime") {
+			v.Bedtime = &tvBedtime{Start: b.Start, End: b.End, Enabled: b.Enabled}
+			break
+		}
 	}
 	if st.OverrideUntil != nil && now.Before(*st.OverrideUntil) {
 		v.OverrideUntil = st.OverrideUntil
 	}
-	if st.Bedtime != nil && st.Bedtime.contains(now) && v.OverrideUntil == nil {
-		v.State, v.Reason = "locked", "bedtime"
+	if b, end, ok := st.lockingBlock(now); ok {
+		v.State, v.Reason, v.Purpose, v.BlockEnds = "locked", "block", b.Purpose, &end
 		return v
 	}
 	if v.State == "counting" && st.EndsAt != nil {
@@ -127,6 +120,72 @@ func (st tvState) view(now time.Time) tvView {
 	}
 	return v
 }
+
+// lockingBlock is the enabled block locking the TV now (the one ending latest),
+// skipping windows a parent overrode while they were running.
+func (st tvState) lockingBlock(now time.Time) (tvBlock, time.Time, bool) {
+	var found tvBlock
+	var latest time.Time
+	ok := false
+	for _, b := range st.Blocks {
+		from, to, active := b.activeWindow(now)
+		if !active {
+			continue
+		}
+		if st.OverrideFrom != nil && st.OverrideUntil != nil && now.Before(*st.OverrideUntil) && !from.After(*st.OverrideFrom) {
+			continue // a parent acted during this window
+		}
+		if !ok || to.After(latest) {
+			found, latest, ok = b, to, true
+		}
+	}
+	return found, latest, ok
+}
+
+// activeEnds is the latest end of the enabled windows running now, if any.
+func (st tvState) activeEnds(now time.Time) (time.Time, bool) {
+	var latest time.Time
+	ok := false
+	for _, b := range st.Blocks {
+		if _, to, active := b.activeWindow(now); active && (!ok || to.After(latest)) {
+			latest, ok = to, true
+		}
+	}
+	return latest, ok
+}
+
+// seed runs once per TV: a saved bedtime becomes an every-day "Bedtime" block,
+// a disabled Midday 11:00 → 14:00 block is added, and an old-style bedtime
+// override becomes one that covers whatever is running now. Reports whether
+// anything changed.
+func (st *tvState) seed(now time.Time) bool {
+	if st.BlocksSeeded {
+		return false
+	}
+	if st.Bedtime != nil {
+		st.Blocks = append(st.Blocks, tvBlock{ID: "bedtime", Purpose: "Bedtime", Start: st.Bedtime.Start, End: st.Bedtime.End,
+			Days: append([]time.Weekday(nil), allWeek...), Enabled: st.Bedtime.Enabled})
+		st.Bedtime = nil
+	}
+	st.Blocks = append(st.Blocks, tvBlock{ID: "midday", Purpose: "Midday", Start: "11:00", End: "14:00",
+		Days: append([]time.Weekday(nil), allWeek...), Enabled: false})
+	if st.OverrideUntil != nil && now.Before(*st.OverrideUntil) && st.OverrideFrom == nil {
+		from := now
+		st.OverrideFrom = &from
+	} else if st.OverrideFrom == nil {
+		st.OverrideUntil = nil
+	}
+	st.BlocksSeeded = true
+	return true
+}
+
+func newBlockID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+var errBlockNotFound = errors.New("block not found")
 
 // tvStore is a thread-safe, file-persisted map of TV id → state.
 // No background goroutine: get() settles an expired countdown to locked,
@@ -144,15 +203,15 @@ func newTVStore(path string) *tvStore {
 }
 
 // change applies a dashboard/TV action: bumps rev, and — if it happens during
-// bedtime — makes it an override until bedtime next starts (the morning
-// unlock, or a countdown allowed in the evening). Caller holds mu.
+// a block — pauses the blocks running now until the latest of their ends (the
+// morning unlock, or a countdown allowed in the evening). Caller holds mu.
 func (s *tvStore) change(id string, now time.Time, f func(st *tvState)) {
 	st := s.settle(id, now)
 	f(&st)
 	st.Rev++
-	if st.Bedtime != nil && st.Bedtime.contains(now) && st.State != "locked" {
-		until := st.Bedtime.nextStart(now)
-		st.OverrideUntil = &until
+	if until, ok := st.activeEnds(now); ok && st.State != "locked" {
+		from := now
+		st.OverrideFrom, st.OverrideUntil = &from, &until
 	}
 	s.states[id] = st
 	s.save()
@@ -215,20 +274,83 @@ func (s *tvStore) codeUnlock(id string, now time.Time) {
 	})
 }
 
-// setBedtime saves the TV's nightly window (validated HH:MM, London time).
-func (s *tvStore) setBedtime(id string, b tvBedtime, now time.Time) error {
-	if err := b.validate(); err != nil {
-		return err
-	}
+// editBlocks applies a change to the TV's blocks. Saving re-arms blocks now
+// (clears any override), so a parent can put bedtime back on tonight from the
+// card (the Commit 44 finding). Caller must not hold mu.
+func (s *tvStore) editBlocks(id string, now time.Time, f func(st *tvState) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.settle(id, now)
-	st.Bedtime = &b
-	st.OverrideUntil = nil // saving bedtime applies it now: re-arms it after an evening unlock
+	if err := f(&st); err != nil {
+		return err
+	}
+	st.OverrideFrom, st.OverrideUntil = nil, nil
 	st.Rev++
 	s.states[id] = st
 	s.save()
 	return nil
+}
+
+// addBlock validates b, gives it a new id and appends it.
+func (s *tvStore) addBlock(id string, b tvBlock, now time.Time) (tvBlock, error) {
+	if err := b.validate(); err != nil {
+		return tvBlock{}, err
+	}
+	b.ID = newBlockID()
+	err := s.editBlocks(id, now, func(st *tvState) error {
+		st.Blocks = append(st.Blocks, b)
+		return nil
+	})
+	return b, err
+}
+
+// updateBlock replaces block bid (keeping its id).
+func (s *tvStore) updateBlock(id, bid string, b tvBlock, now time.Time) error {
+	if err := b.validate(); err != nil {
+		return err
+	}
+	b.ID = bid
+	return s.editBlocks(id, now, func(st *tvState) error {
+		for i := range st.Blocks {
+			if st.Blocks[i].ID == bid {
+				st.Blocks[i] = b
+				return nil
+			}
+		}
+		return errBlockNotFound
+	})
+}
+
+// deleteBlock removes block bid.
+func (s *tvStore) deleteBlock(id, bid string, now time.Time) error {
+	return s.editBlocks(id, now, func(st *tvState) error {
+		for i := range st.Blocks {
+			if st.Blocks[i].ID == bid {
+				st.Blocks = append(st.Blocks[:i], st.Blocks[i+1:]...)
+				return nil
+			}
+		}
+		return errBlockNotFound
+	})
+}
+
+// setBedtime is the old PUT /tv/bedtime, kept until the block endpoints land
+// (Commit 60): it edits the "Bedtime" block's hours, or adds one every day.
+func (s *tvStore) setBedtime(id string, b tvBedtime, now time.Time) error {
+	if err := b.validate(); err != nil {
+		return err
+	}
+	return s.editBlocks(id, now, func(st *tvState) error {
+		for i := range st.Blocks {
+			if strings.EqualFold(st.Blocks[i].Purpose, "bedtime") {
+				st.Blocks[i].Start, st.Blocks[i].End, st.Blocks[i].Enabled = b.Start, b.End, b.Enabled
+				return nil
+			}
+		}
+		st.Blocks = append(st.Blocks, tvBlock{ID: newBlockID(), Purpose: "Bedtime", Start: b.Start, End: b.End,
+			Days: append([]time.Weekday(nil), allWeek...), Enabled: b.Enabled})
+		return nil
+	})
 }
 
 // get returns the TV's state settled for now (an expired countdown is
@@ -239,11 +361,16 @@ func (s *tvStore) get(id string, now time.Time) tvView {
 	return s.settle(id, now).view(now)
 }
 
-// settle applies the lazy counting→locked transition. Caller holds mu.
+// settle seeds a TV's blocks the first time it's read and applies the lazy
+// counting→locked transition. Caller holds mu.
 func (s *tvStore) settle(id string, now time.Time) tvState {
 	st := s.states[id]
+	changed := st.seed(now)
 	if st.State == "counting" && st.EndsAt != nil && !now.Before(*st.EndsAt) {
 		st.State, st.EndsAt = "locked", nil
+		changed = true
+	}
+	if changed {
 		s.states[id] = st
 		s.save()
 	}

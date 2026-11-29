@@ -3,6 +3,7 @@ package handlers
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -93,8 +94,13 @@ func (h *MachineHandler) getTVState(w http.ResponseWriter, r *http.Request) {
 		resp["remaining_secs"] = v.RemainingSecs
 		resp["total_secs"] = v.TotalSecs
 	}
+	resp["blocks"] = v.Blocks
 	if v.Reason != "" {
 		resp["reason"] = v.Reason
+		resp["purpose"] = v.Purpose
+	}
+	if v.BlockEnds != nil {
+		resp["block_ends"] = v.BlockEnds.UTC().Format(time.RFC3339)
 	}
 	if v.Bedtime != nil {
 		resp["bedtime"] = v.Bedtime
@@ -220,19 +226,70 @@ func (h *MachineHandler) codeUnlockTV(w http.ResponseWriter, r *http.Request) {
 }
 
 // setTVBedtime handles PUT /machines/{id}/tv/bedtime {"start":"18:30","end":"05:30","enabled":true}.
-func (h *MachineHandler) setTVBedtime(w http.ResponseWriter, r *http.Request) {
+// tvBlockBody decodes a block, writing 400 on bad JSON.
+func tvBlockBody(w http.ResponseWriter, r *http.Request) (tvBlock, bool) {
+	var b tvBlock
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return b, false
+	}
+	return b, true
+}
+
+// writeBlockErr maps a store error to 404 (unknown block) or 400 (invalid).
+func writeBlockErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, errBlockNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeError(w, http.StatusBadRequest, "invalid block: "+err.Error())
+}
+
+// addTVBlock: POST /machines/{id}/tv/blocks → 201 with the new block.
+func (h *MachineHandler) addTVBlock(w http.ResponseWriter, r *http.Request) {
 	m, ok := h.tvMachine(w, r)
 	if !ok {
 		return
 	}
-	var b tvBedtime
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	b, ok := tvBlockBody(w, r)
+	if !ok {
+		return
+	}
+	saved, err := h.tvStore.addBlock(m.ID, b, h.now())
+	if err != nil {
+		writeBlockErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, saved)
+}
+
+// updateTVBlock: PUT /machines/{id}/tv/blocks/{bid} → 200 with the TV's state.
+func (h *MachineHandler) updateTVBlock(w http.ResponseWriter, r *http.Request) {
+	m, ok := h.tvMachine(w, r)
+	if !ok {
+		return
+	}
+	b, ok := tvBlockBody(w, r)
+	if !ok {
 		return
 	}
 	now := h.now()
-	if err := h.tvStore.setBedtime(m.ID, b, now); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid bedtime: "+err.Error())
+	if err := h.tvStore.updateBlock(m.ID, r.PathValue("bid"), b, now); err != nil {
+		writeBlockErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
+}
+
+// deleteTVBlock: DELETE /machines/{id}/tv/blocks/{bid} → 200 with the TV's state.
+func (h *MachineHandler) deleteTVBlock(w http.ResponseWriter, r *http.Request) {
+	m, ok := h.tvMachine(w, r)
+	if !ok {
+		return
+	}
+	now := h.now()
+	if err := h.tvStore.deleteBlock(m.ID, r.PathValue("bid"), now); err != nil {
+		writeBlockErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))

@@ -2849,7 +2849,7 @@ Branch: `feature/tv-scheduled-blocks` (onoffapi), then a v0.2 branch in `tools-t
 | 62 | onoffapi | — | back up `tv-state.json`, deploy, check both TVs' bedtimes migrated, enable the 11:00 block for a minute's test on one TV, then disable it | PR #48 `e6dfeee`, deployed 09:3x | ✅ (lock test skipped) |
 | 63 | tv app | 🔴 | test: parse `blocks`; offline enforces any enabled block on its days; code dismissal lasts until the active blocks end | `5f9697c` (tv) | ✅ |
 | 64 | tv app | 🟢 | feat: v0.2 blocks offline | `a0b5f63` (tv), PR #2 `94a3522` | ✅ |
-| 65 | tv app | — | install on both TVs, offline smoke test (Wi-Fi off during an enabled block) | living room 09:43 | 🟡 front room to do |
+| 65 | tv app | — | install on both TVs, offline smoke test (Wi-Fi off during an enabled block) | living room 09:43; front room 19:18 (as v0.3.0, Feature 12) | ✅ (offline test not done) |
 
 ### Commit 62–65: deployed (2026-11-29)
 
@@ -2859,6 +2859,45 @@ Branch: `feature/tv-scheduled-blocks` (onoffapi), then a v0.2 branch in `tools-t
 - **TV app v0.2.0:** installed on the living-room TV at 09:43. Its foreground service came back, the box was redrawn, and the server saw it online with its countdown intact.
 - **Front room:** still on v0.1.0, which keeps working because the server still sends `bedtime`. wireless debugging was off (ports open, adb "offline"), so it gets v0.2.0 next time debugging is on.
 - **Offline smoke test:** not done. Turning Wi-Fi off also cuts wireless adb. Offline rules are covered by the JVM tests (`DecideTest`, `BlockTest`).
+
+## Feature 12 — A time-left wedge in the TV's timer box (planned 2026-11-29)
+
+> Countdown timer in top right of TV screen now shows a visual indicator as well as the number countdown. The visual indicator can take the form of a 'cheese wedge' or pizza slice to show what fraction of the total time remains. A similar concept in the gradual pomodoro graphic. The label 'screen time remaining' can be removed.
+> — Jon's sketch, `~/Downloads/random (8).pdf`
+
+### Shape (TV app only, no server change)
+
+- **The box becomes one row:** the digits, a thin divider, then a round **wedge**, the same height as the digits, like the sketch. The "screen time remaining" caption is removed.
+- **The wedge** works like a Time Timer. A filled slice starts at 12 o'clock and covers the **share of the total still left**. It starts as a full disc, is a half disc halfway through, and is gone at 0:00. The slice runs anticlockwise from 12, so as time passes its free edge creeps clockwise back to 12, like a Time Timer's red disc. A faint ring always shows the full circle.
+- **Total** is the server's existing `total_secs`: START plus any ＋time. Adding time makes both the remaining time and the total bigger, so the slice grows back. If the total is unknown (0, from an older server), the wedge is hidden and only the digits show.
+- **Steps and colour:** the wedge moves in the same 10 s steps as the digits. It uses the digits' colour: grey, then yellow from 1:00, then amber from 0:30. The box's existing fade-in and pulse apply to the whole box, wedge included.
+
+```kotlin
+// TimerStyle: the share of the timer still left, 1.0 → 0.0; null hides the wedge.
+fun fraction(remaining: Int, total: Int): Float? =
+    if (total <= 0) null else (remaining.toFloat() / total).coerceIn(0f, 1f)
+
+// TimeWedge.onDraw: Canvas angles are degrees clockwise from 3 o'clock, so 12 o'clock is -90.
+// A sweep of -360 × fraction draws the slice anticlockwise from 12, matching a Time Timer.
+canvas.drawArc(oval, -90f, -360f * fraction, true /* useCenter → a wedge, not an arc */, fill)
+```
+
+### Commit plan tracker
+
+Branch: `feature/v0.3-wedge` in `tools-tv-screentime`.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 66 | tv app | 🔴 | test: `TimerStyle.fraction` — 1 at the start, 0.5 halfway, 0 at the end, clamped when remaining > total, null for an unknown total | `a35495d` (tv) | ✅ |
+| 67 | tv app | 🟢 | feat: `TimerStyle.fraction` | `271ff62` (tv) | ✅ |
+| 68 | tv app | — | feat(ui): `TimeWedge` view beside the digits, caption removed; v0.3.0 (versionCode 4); README updated | `11a51d7` (tv), PR #3 `6d7444a` | ✅ |
+| 69 | tv app | — | install on the living-room TV (and the front room once wireless debugging is on), check the box on screen | both TVs 19:18 | 🟡 Jon to eyeball |
+
+### Commit 69: installed (2026-11-29 19:18)
+
+- **Both TVs on v0.3.0.** The front room's wireless debugging answered on port 5555 this evening, so it skipped v0.2.0 and went straight to v0.3.0, which also closes Feature 11's #65.
+- **Living room:** counting (36 s left of 5:00) on Netflix. The service restarted, and the `TvTimer` overlay is now 456×115 px, one row. Netflix blanks `screencap`, so the wedge itself wasn't seen. Jon to look at it during the next countdown.
+- **Front room:** locked (bedtime) when installed. The lock came back after the restart.
 
 ## Deployment on doylestonex
 

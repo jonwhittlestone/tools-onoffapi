@@ -2791,6 +2791,63 @@ Branch: `feature/living-room-tv`.
 - **Screenshots:** `screencap` returns an empty file on this TV while Netflix is playing (protected content), so the evidence is the TV's log and the server state.
 - **Still to do (Jon):** set the living-room bedtime from the dashboard, and turn off Screen Usage's time limits on this TV.
 
+## Feature 11 — Scheduled blocks for the TVs (planned 2026-11-29)
+
+> can we add a new feature, scheduled blocks - in the onoffapi user interface for the tvs, we can create any number of scheduled blocks - like the bedtime hours are a repeated block. A user can create an adhoc block. For example, for the hours of 11am until 2pm, there should be a block in place for both tvs. These could be seeded, and disabled by default
+
+### Decisions (Jon, 2026-11-29)
+
+1. **Bedtime becomes a block.** Each block has a **Purpose** field. Today's bedtime becomes a block with Purpose "Bedtime". The "On" checkbox becomes **"Enabled"**.
+2. **Blocks repeat on chosen weekdays** (Mon–Sun toggles). "Ad-hoc" means a parent can add their own block on the dashboard whenever something unplanned comes up. It isn't a separate one-off type.
+3. **Per TV.** Each TV card has its own list of blocks. Any number per TV.
+4. **Seeded:** each TV gets an 11:00 → 14:00 block, every day, **disabled**.
+
+### Shape
+
+- **A block** is `{id, purpose, start, end, days, enabled}`, in London time like bedtime. A block that spans midnight belongs to the day it **starts** on: a Friday 19:30 → 06:00 block runs from Friday evening to Saturday morning.
+- **Locking:** inside any enabled block, the TV reads as locked with `reason: "block"` and the block's `purpose`. The dashboard shows "🔒 Midday until 14:00", and 🌙 when the purpose is "Bedtime".
+- **Parent override, generalised:** START, ＋time, UNLOCK, or the parent code **during** a block pauses the blocks active right then until the **latest of their ends**. A block that starts later still applies. (Today a bedtime override runs until the next bedtime starts. The effect is the same, since bedtime has ended by then.)
+- **Migration:** on load, a saved `bedtime` becomes a "Bedtime" block on all seven days, keeping its enabled flag and hours (front room 18:30 → 05:30, living room 19:30 → 06:00). The 11:00 → 14:00 block is seeded for any TV that has never had blocks. Both happen once, and `tv-state.json` is backed up before the first deploy.
+- **API:** `POST /machines/{id}/tv/blocks` (add), `PUT /…/tv/blocks/{bid}` (edit), and `DELETE /…/tv/blocks/{bid}`, using the normal API key. Bad HH:MM, start = end, or no days gets 400. The device token can't reach these, which the middleware test already covers. `PUT /tv/bedtime` is removed.
+- **TV compatibility:** the TVs' current app reads `bedtime` to keep enforcing it offline. Until the app is updated, the server **still sends `bedtime`**, built from the enabled "Bedtime" block. Online, the server enforces every block from day one, because the TV just follows `state`. Offline, the old app only knows bedtime. The app update (v0.2) enforces every block offline, on its days.
+- **Dashboard:** "🌙 Bedtime" `<details>` becomes "🗓 Scheduled blocks". The summary shows the count and the next one (e.g. "2 blocks · next: Bedtime 19:30"). Each row has Purpose, start, end, Mon–Sun toggles, Enabled, Save and Delete. **＋ Add block** goes at the end.
+
+```go
+// One block; Days uses time.Weekday (0 = Sunday).
+type tvBlock struct {
+	ID      string         `json:"id"`
+	Purpose string         `json:"purpose"`
+	Start   string         `json:"start"` // "HH:MM", London time
+	End     string         `json:"end"`
+	Days    []time.Weekday `json:"days"`  // the day each window starts on
+	Enabled bool           `json:"enabled"`
+}
+
+// activeEnd: if now is inside this block, when does this occurrence end?
+// For a window spanning midnight, check whether it started yesterday.
+func (b tvBlock) activeEnd(now time.Time) (time.Time, bool)
+```
+
+`activeEnd` replaces `contains` + `nextStart`. "Is the TV blocked?" is "does any enabled block return true?", and the override is set to the latest of the returned ends.
+
+### Commit plan tracker
+
+Branch: `feature/tv-scheduled-blocks` (onoffapi), then a v0.2 branch in `tools-tv-screentime`.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 55 | onoffapi | 🔴 | test: `tvBlock` — validate (HH:MM, start ≠ end, ≥1 day), `activeEnd` on its days, spans midnight belongs to the start day, BST, disabled never active | | |
+| 56 | onoffapi | 🟢 | feat: `tvBlock` | | |
+| 57 | onoffapi | 🔴 | test: tvStore — saved bedtime migrates to a "Bedtime" block; 11:00–14:00 seeded disabled, once; a block locks with `reason`/`purpose`; override until the active blocks end, later blocks still apply; legacy `bedtime` still sent | | |
+| 58 | onoffapi | 🟢 | feat: blocks in tvStore (replace `Bedtime` + `OverrideUntil` logic) | | |
+| 59 | onoffapi | 🔴 | test: `POST`/`PUT`/`DELETE /tv/blocks`, 400s, 404 for an unknown block, device token 401, `PUT /tv/bedtime` gone | | |
+| 60 | onoffapi | 🟢 | feat: block endpoints | | |
+| 61 | onoffapi | — | feat(ui): 🗓 Scheduled blocks list (Purpose, times, weekday toggles, **Enabled**, Save/Delete, ＋ Add block); lock line uses the purpose | | |
+| 62 | onoffapi | — | back up `tv-state.json`, deploy, check both TVs' bedtimes migrated, enable the 11:00 block for a minute's test on one TV, then disable it | | |
+| 63 | tv app | 🔴 | test: parse `blocks`; offline enforces any enabled block on its days; code dismissal lasts until the active blocks end | | |
+| 64 | tv app | 🟢 | feat: v0.2 blocks offline | | |
+| 65 | tv app | — | install on both TVs, offline smoke test (Wi-Fi off during an enabled block) | | |
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

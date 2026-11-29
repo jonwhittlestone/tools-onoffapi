@@ -2836,13 +2836,15 @@ Branch: `feature/tv-scheduled-blocks` (onoffapi), then a v0.2 branch in `tools-t
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 55 | onoffapi | 🔴 | test: `tvBlock` — validate (HH:MM, start ≠ end, ≥1 day), `activeEnd` on its days, spans midnight belongs to the start day, BST, disabled never active | | |
-| 56 | onoffapi | 🟢 | feat: `tvBlock` | | |
-| 57 | onoffapi | 🔴 | test: tvStore — saved bedtime migrates to a "Bedtime" block; 11:00–14:00 seeded disabled, once; a block locks with `reason`/`purpose`; override until the active blocks end, later blocks still apply; legacy `bedtime` still sent | | |
-| 58 | onoffapi | 🟢 | feat: blocks in tvStore (replace `Bedtime` + `OverrideUntil` logic) | | |
-| 59 | onoffapi | 🔴 | test: `POST`/`PUT`/`DELETE /tv/blocks`, 400s, 404 for an unknown block, device token 401, `PUT /tv/bedtime` gone | | |
-| 60 | onoffapi | 🟢 | feat: block endpoints | | |
-| 61 | onoffapi | — | feat(ui): 🗓 Scheduled blocks list (Purpose, times, weekday toggles, **Enabled**, Save/Delete, ＋ Add block); lock line uses the purpose | | |
+| 55 | onoffapi | 🔴 | test: `tvBlock` — validate (HH:MM, start ≠ end, ≥1 day), `activeEnd` on its days, spans midnight belongs to the start day, BST, disabled never active | `934fac6` | ✅ |
+| 56 | onoffapi | 🟢 | feat: `tvBlock` | `d8e76d9` | ✅ |
+| 57 | onoffapi | 🔴 | test: tvStore — saved bedtime migrates to a "Bedtime" block; 11:00–14:00 seeded disabled, once; a block locks with `reason`/`purpose`; override until the active blocks end, later blocks still apply; legacy `bedtime` still sent | `0b1cfda` | ✅ |
+| 58 | onoffapi | 🟢 | feat: blocks in tvStore (replace `Bedtime` + `OverrideUntil` logic) | `28eaafa` | ✅ |
+| 59 | onoffapi | 🔴 | test: `POST`/`PUT`/`DELETE /tv/blocks`, 400s, 404 for an unknown block, device token 401, `PUT /tv/bedtime` gone | `358247e` | ✅ |
+| 60 | onoffapi | 🟢 | feat: block endpoints | `9df26a1` | ✅ |
+| 61 | onoffapi | — | feat(ui): 🗓 Scheduled blocks list (Purpose, times, weekday toggles, **Enabled**, Save/Delete, ＋ Add block); lock line uses the purpose | `dd826cd` | ✅ |
+
+**UI check (Commit 61):** a local build at 390 px showed the list, a locked "🔒 Breakfast until 10:00" display, and the collapsed summary "3 (2 enabled)". A headless run of ＋ Add block → Save (POST) and an edit → Save (PUT) saved both to the server.
 | 62 | onoffapi | — | back up `tv-state.json`, deploy, check both TVs' bedtimes migrated, enable the 11:00 block for a minute's test on one TV, then disable it | | |
 | 63 | tv app | 🔴 | test: parse `blocks`; offline enforces any enabled block on its days; code dismissal lasts until the active blocks end | | |
 | 64 | tv app | 🟢 | feat: v0.2 blocks offline | | |

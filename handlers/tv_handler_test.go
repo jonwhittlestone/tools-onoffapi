@@ -13,12 +13,14 @@ import (
 )
 
 const testTVToken = "test-device-token"
+const testLivingRoomToken = "test-living-room-token"
 
 // newTVTestHandler wires a handler with in-memory TV state and session log.
 // FRONT_ROOM_TV_TOKEN is read when the seed store is built, so set it first.
 func newTVTestHandler(t *testing.T) (*MachineHandler, *http.ServeMux) {
 	t.Helper()
 	t.Setenv("FRONT_ROOM_TV_TOKEN", testTVToken)
+	t.Setenv("LIVING_ROOM_TV_TOKEN", testLivingRoomToken)
 	h := NewMachineHandler(models.NewStore())
 	h.tvStore = newTVStore("")
 	h.sessionLog = newSessionLog("")
@@ -73,6 +75,41 @@ func TestTVState_WrongDeviceToken(t *testing.T) {
 	w, _ := tvDo(t, mux, "GET", "/machines/front-room-tv/tv/state", "", map[string]string{"X-Device-Token": "nope"})
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("want 401, got %d", w.Code)
+	}
+}
+
+// The living-room TV reads its own state with its own token.
+func TestTVState_LivingRoomOwnToken(t *testing.T) {
+	_, mux := newTVTestHandler(t)
+	w, out := tvDo(t, mux, "GET", "/machines/living-room-tv/tv/state", "", map[string]string{"X-Device-Token": testLivingRoomToken})
+	if w.Code != http.StatusOK || out["state"] != "idle" {
+		t.Errorf("want 200 idle, got %d %v", w.Code, out)
+	}
+}
+
+// Each TV's token opens only its own state: neither TV can read the other's.
+func TestTVState_TokensDoNotCrossTVs(t *testing.T) {
+	_, mux := newTVTestHandler(t)
+	cases := []struct{ path, token string }{
+		{"/machines/living-room-tv/tv/state", testTVToken},
+		{"/machines/front-room-tv/tv/state", testLivingRoomToken},
+	}
+	for _, c := range cases {
+		w, _ := tvDo(t, mux, "GET", c.path, "", map[string]string{"X-Device-Token": c.token})
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("%s with the other TV's token: want 401, got %d", c.path, w.Code)
+		}
+	}
+}
+
+// A START on one TV leaves the other idle.
+func TestTV_StateIsPerTV(t *testing.T) {
+	_, mux := newTVTestHandler(t)
+	tvDo(t, mux, "POST", "/machines/living-room-tv/tv/start", `{"duration":"30m"}`, nil)
+	_, front := tvDo(t, mux, "GET", "/machines/front-room-tv/tv/state", "", deviceHeaders)
+	_, living := tvDo(t, mux, "GET", "/machines/living-room-tv/tv/state", "", map[string]string{"X-Device-Token": testLivingRoomToken})
+	if front["state"] != "idle" || living["state"] != "counting" {
+		t.Errorf("want front idle and living counting, got %v and %v", front["state"], living["state"])
 	}
 }
 

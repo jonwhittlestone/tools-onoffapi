@@ -2898,6 +2898,13 @@ Branch: `feature/v0.3-wedge` in `tools-tv-screentime`.
 - **Both TVs on v0.3.0.** The front room's wireless debugging answered on port 5555 this evening, so it skipped v0.2.0 and went straight to v0.3.0, which also closes Feature 11's #65.
 - **Living room:** counting (36 s left of 5:00) on Netflix. The service restarted, and the `TvTimer` overlay is now 456×115 px, one row. Netflix blanks `screencap`, so the wedge itself wasn't seen. Jon to look at it during the next countdown.
 - **Front room:** locked (bedtime) when installed. The lock came back after the restart.
+- **Preview (Jon, 2026-11-29):** a mock rendered from the app's sizes and colours, with the TV's own Roboto font. The faded box at the start is hard to see, wedge included. Jon: "level of visibility is fine", so the fade stays.
+
+## Feature 13 — Adult mode (dropped 2026-11-29)
+
+> new feature : adult mode: enable it from dashboard. It will hide timer on screen
+
+Planned as a per-TV setting that only hides the timer box, with the countdown and blocks still locking. **Dropped (Jon):** ■ Stop timer already hides the box for adults. It ends the countdown, so nothing locks at 0:00, and it pauses a bedtime or block running at the time until that block ends. A hidden countdown that still locks would only catch adults out mid-film.
 
 ## Deployment on doylestonex
 

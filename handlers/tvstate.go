@@ -162,6 +162,7 @@ func (st *tvState) seed(now time.Time) bool {
 	if st.BlocksSeeded {
 		return false
 	}
+	old := st.OverrideUntil
 	if st.Bedtime != nil {
 		st.Blocks = append(st.Blocks, tvBlock{ID: "bedtime", Purpose: "Bedtime", Start: st.Bedtime.Start, End: st.Bedtime.End,
 			Days: append([]time.Weekday(nil), allWeek...), Enabled: st.Bedtime.Enabled})
@@ -169,11 +170,13 @@ func (st *tvState) seed(now time.Time) bool {
 	}
 	st.Blocks = append(st.Blocks, tvBlock{ID: "midday", Purpose: "Midday", Start: "11:00", End: "14:00",
 		Days: append([]time.Weekday(nil), allWeek...), Enabled: false})
-	if st.OverrideUntil != nil && now.Before(*st.OverrideUntil) && st.OverrideFrom == nil {
-		from := now
-		st.OverrideFrom = &from
-	} else if st.OverrideFrom == nil {
+	if st.OverrideFrom == nil {
+		// An old-style override only matters if a block is running now.
 		st.OverrideUntil = nil
+		if until, ok := st.activeEnds(now); ok && old != nil && now.Before(*old) {
+			from := now
+			st.OverrideFrom, st.OverrideUntil = &from, &until
+		}
 	}
 	st.BlocksSeeded = true
 	return true

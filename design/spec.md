@@ -2845,6 +2845,7 @@ Branch: `feature/tv-scheduled-blocks` (onoffapi), then a v0.2 branch in `tools-t
 | 61 | onoffapi | — | feat(ui): 🗓 Scheduled blocks list (Purpose, times, weekday toggles, **Enabled**, Save/Delete, ＋ Add block); lock line uses the purpose | `dd826cd` | ✅ |
 
 **UI check (Commit 61):** a local build at 390 px showed the list, a locked "🔒 Breakfast until 10:00" display, and the collapsed summary "3 (2 enabled)". A headless run of ＋ Add block → Save (POST) and an edit → Save (PUT) saved both to the server.
+| 61a | onoffapi | 🔴🟢 | fix: migration keeps an old bedtime override only while a block is running (found in the live data before deploy: front room had an override until 18:30 at 09:26, which would have shown "paused" all day) | `01cc6fe` → `80fe6d0` | ✅ |
 | 62 | onoffapi | — | back up `tv-state.json`, deploy, check both TVs' bedtimes migrated, enable the 11:00 block for a minute's test on one TV, then disable it | | |
 | 63 | tv app | 🔴 | test: parse `blocks`; offline enforces any enabled block on its days; code dismissal lasts until the active blocks end | | |
 | 64 | tv app | 🟢 | feat: v0.2 blocks offline | | |

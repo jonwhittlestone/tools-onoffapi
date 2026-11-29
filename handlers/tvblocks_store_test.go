@@ -316,3 +316,33 @@ func TestTVStore_BlocksRevOverridePersist(t *testing.T) {
 		t.Errorf("want blocks, rev 2 and the override to survive a restart, got %+v", got)
 	}
 }
+
+// An old-style bedtime override (until the next bedtime start) saved while no
+// block is running is dropped on migration, so the card doesn't say "paused".
+func TestBlocks_MigrationDropsAnIdleOverride(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tv-state.json")
+	legacy := `{"front-room-tv":{"state":"idle","rev":13,"bedtime":{"start":"18:30","end":"05:30","enabled":true},"override_until":"2026-11-29T18:30:00Z"}}`
+	if err := os.WriteFile(path, []byte(legacy), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got := newTVStore(path).get(tv, london(2026, 11, 29, 9, 30))
+	if got.OverrideUntil != nil {
+		t.Errorf("09:30, no block running: want no override, got %v", got.OverrideUntil)
+	}
+	if got := newTVStore(path).get(tv, london(2026, 11, 29, 18, 31)); got.State != "locked" {
+		t.Errorf("18:31: want Bedtime to lock, got %+v", got)
+	}
+}
+
+// Saved during bedtime, the old override keeps covering tonight's window.
+func TestBlocks_MigrationKeepsARunningOverride(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tv-state.json")
+	legacy := `{"front-room-tv":{"state":"idle","rev":13,"bedtime":{"start":"18:30","end":"05:30","enabled":true},"override_until":"2026-11-29T18:30:00Z"}}`
+	if err := os.WriteFile(path, []byte(legacy), 0644); err != nil {
+		t.Fatal(err)
+	}
+	s := newTVStore(path)
+	if got := s.get(tv, london(2026, 11, 29, 5, 10)); got.State != "idle" {
+		t.Errorf("05:10 after a morning unlock: want idle, got %+v", got)
+	}
+}

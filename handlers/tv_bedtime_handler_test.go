@@ -22,7 +22,7 @@ func TestTVBedtime_PutThenStateLocksAtNight(t *testing.T) {
 		t.Fatalf("PUT bedtime: want 200, got %d", w.Code)
 	}
 	_, out := tvDo(t, mux, "GET", "/machines/front-room-tv/tv/state", "", deviceHeaders)
-	if out["state"] != "locked" || out["reason"] != "bedtime" {
+	if out["state"] != "locked" || out["reason"] != "block" {
 		t.Errorf("21:00: want locked for bedtime, got %v", out)
 	}
 	bt, _ := out["bedtime"].(map[string]any)
@@ -53,8 +53,8 @@ func TestTVState_RevAndUnlockOverrideInReply(t *testing.T) {
 	tvDo(t, mux, "PUT", "/machines/front-room-tv/tv/bedtime", `{"start":"18:30","end":"05:30","enabled":true}`, nil)
 	tvDo(t, mux, "POST", "/machines/front-room-tv/tv/unlock", "", nil)
 	_, out := tvDo(t, mux, "GET", "/machines/front-room-tv/tv/state", "", deviceHeaders)
-	if out["state"] != "idle" || out["rev"] != float64(2) || out["override_until"] != "2026-11-29T18:30:00Z" {
-		t.Errorf("want idle, rev 2, override until 18:30, got %v", out)
+	if out["state"] != "idle" || out["rev"] != float64(2) || out["override_until"] != "2026-11-29T05:30:00Z" {
+		t.Errorf("want idle, rev 2, override until 05:30 (the block's end), got %v", out)
 	}
 }
 

@@ -700,8 +700,8 @@
         const tvPolls = {};
 
         function tvPanel(id, hasSessionLog) {
-            // Two-column grid; every control the same height. Bedtime is rarely
-            // edited, so it lives in a collapsed <details>.
+            // Two-column grid; every control the same height. Scheduled blocks are
+            // rarely edited, so they live in a collapsed <details>.
             return `
             <div class="tv-panel">
                 <div class="tv-head">
@@ -730,13 +730,9 @@
                     <button class="tv-btn" id="tv-stop-${id}" onclick="tvAction('${id}', 'unlock')" disabled>■ Stop timer</button>
                 </div>
                 <details class="tv-bedtime">
-                    <summary id="tv-bed-summary-${id}">🌙 Bedtime</summary>
-                    <div class="tv-grid">
-                        <label class="tv-label">Starts<input class="tv-field" type="time" id="tv-bed-start-${id}" value="18:30"></label>
-                        <label class="tv-label">Ends<input class="tv-field" type="time" id="tv-bed-end-${id}" value="05:30"></label>
-                        <label class="tv-check"><input type="checkbox" id="tv-bed-on-${id}"> On</label>
-                        <button class="tv-btn" onclick="tvSaveBedtime('${id}')">Save</button>
-                    </div>
+                    <summary id="tv-blocks-summary-${id}">🗓 Scheduled blocks</summary>
+                    <div class="tv-blocks" id="tv-blocks-${id}"></div>
+                    <button class="tv-btn tv-wide" onclick="tvAddBlockRow('${id}')">＋ Add block</button>
                 </details>
                 ${hasSessionLog ? `<button class="tv-btn tv-wide unlock-btn" onclick="openSessionLog('${id}')">📜 Session log</button>` : ''}
                 <span class="status" id="tv-status-${id}"></span>
@@ -756,10 +752,10 @@
                 p.remaining = s.remaining_secs;
                 count.textContent = fmtSecs(p.remaining);
                 label.textContent = 'screen time remaining';
-            } else if (s.reason === 'bedtime') {
+            } else if (s.reason === 'block') {
                 p.remaining = null;
-                count.textContent = '🌙 Bedtime';
-                label.textContent = `until ${s.bedtime.end}`;
+                count.textContent = blockIcon(s.purpose) + ' ' + s.purpose;
+                label.textContent = `until ${hhmm(s.block_ends)}${day(s.block_ends)}`;
             } else {
                 p.remaining = null;
                 count.textContent = s.state === 'locked' ? '🔒 Locked' : 'No limit';
@@ -772,21 +768,19 @@
             // Short notes, one per line.
             const notes = [];
             if (s.code_unlocked_at) notes.push(`🔓 Unlocked with the code on the TV · ${hhmm(s.code_unlocked_at)}`);
-            if (s.override_until && s.bedtime && s.bedtime.enabled) notes.push(`🌙 Bedtime paused until ${hhmm(s.override_until)}${day(s.override_until)}`);
-            document.getElementById('tv-notes-' + id).innerHTML = notes.map(n => `<li>${n}</li>`).join('');
-            // Bedtime: summary always current; fields filled from the server once (so typing isn't overwritten).
-            const summary = document.getElementById('tv-bed-summary-' + id);
-            summary.textContent = s.bedtime
-                ? `🌙 Bedtime · ${s.bedtime.start} → ${s.bedtime.end} · ${s.bedtime.enabled ? 'on' : 'off'}`
-                : '🌙 Bedtime · not set';
-            if (s.bedtime && !p.bedFilled) {
-                document.getElementById('tv-bed-start-' + id).value = s.bedtime.start;
-                document.getElementById('tv-bed-end-' + id).value = s.bedtime.end;
-                document.getElementById('tv-bed-on-' + id).checked = s.bedtime.enabled;
-                p.bedFilled = true;
+            if (s.override_until) notes.push(`⏸ Block paused until ${hhmm(s.override_until)}${day(s.override_until)}`);
+            document.getElementById('tv-notes-' + id).innerHTML = notes.map(n => `<li>${esc(n)}</li>`).join('');
+            // Blocks: summary always current; rows drawn from the server once (so typing isn't overwritten).
+            const blocks = s.blocks || [];
+            const on = blocks.filter(b => b.enabled).length;
+            document.getElementById('tv-blocks-summary-' + id).textContent =
+                `🗓 Scheduled blocks · ${blocks.length} (${on} enabled)`;
+            if (!p.blocksDrawn) {
+                document.getElementById('tv-blocks-' + id).innerHTML = blocks.map(b => tvBlockRow(id, b)).join('');
+                p.blocksDrawn = true;
             }
             const what = s.state === 'counting' ? fmtSecs(s.remaining_secs)
-                : s.reason === 'bedtime' ? '🌙 bedtime' : s.state === 'locked' ? '🔒 locked' : 'no limit';
+                : s.reason === 'block' ? `${blockIcon(s.purpose)} ${s.purpose.toLowerCase()}` : s.state === 'locked' ? '🔒 locked' : 'no limit';
             setBadge(id, `${s.online ? '🟢' : '📴'} ${what}`);
             if (s.online) {
                 online.textContent = '🟢 online';
@@ -847,28 +841,82 @@
             tvAction(id, 'start', secs + 's');
         }
 
-        async function tvSaveBedtime(id) {
-            const status = document.getElementById('tv-status-' + id);
-            const body = {
-                start: document.getElementById('tv-bed-start-' + id).value,
-                end: document.getElementById('tv-bed-end-' + id).value,
-                enabled: document.getElementById('tv-bed-on-' + id).checked,
+        // --- Scheduled blocks (Feature 11) ---
+        // Days are time.Weekday numbers (0 = Sunday), shown Monday first.
+        const BLOCK_DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+        const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const blockIcon = purpose => /^\s*bedtime\s*$/i.test(purpose || '') ? '🌙' : '🔒';
+
+        // One editable row. A new row has no id until it's saved (POST).
+        function tvBlockRow(id, b) {
+            const key = b.id || 'new-' + Math.random().toString(36).slice(2, 8);
+            const days = b.days || [0, 1, 2, 3, 4, 5, 6];
+            return `
+            <div class="tv-block" id="tv-block-${id}-${key}" data-bid="${esc(b.id || '')}">
+                <div class="tv-grid">
+                    <label class="tv-label tv-wide">Purpose<input class="tv-field" type="text" data-f="purpose" value="${esc(b.purpose || '')}" placeholder="e.g. Midday"></label>
+                    <label class="tv-label">Starts<input class="tv-field" type="time" data-f="start" value="${esc(b.start || '11:00')}"></label>
+                    <label class="tv-label">Ends<input class="tv-field" type="time" data-f="end" value="${esc(b.end || '14:00')}"></label>
+                    <div class="tv-days tv-wide">
+                        ${BLOCK_DAYS.map(([n, name]) => `<label class="tv-day"><input type="checkbox" data-day="${n}" ${days.includes(n) ? 'checked' : ''}> ${name}</label>`).join('')}
+                    </div>
+                    <label class="tv-check tv-wide"><input type="checkbox" data-f="enabled" ${b.enabled ? 'checked' : ''}> Enabled</label>
+                    <button class="tv-btn" onclick="tvSaveBlock('${id}', '${key}')">Save</button>
+                    <button class="tv-btn unlock-btn" onclick="tvDeleteBlock('${id}', '${key}')">Delete</button>
+                </div>
+            </div>`;
+        }
+
+        function tvAddBlockRow(id) {
+            document.getElementById('tv-blocks-' + id).insertAdjacentHTML('beforeend', tvBlockRow(id, { enabled: true }));
+        }
+
+        function tvBlockFromRow(row) {
+            const f = name => row.querySelector(`[data-f="${name}"]`);
+            return {
+                purpose: f('purpose').value.trim(),
+                start: f('start').value,
+                end: f('end').value,
+                days: [...row.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => Number(c.dataset.day)),
+                enabled: f('enabled').checked,
             };
+        }
+
+        async function tvBlockRequest(id, method, path, body, done) {
+            const status = document.getElementById('tv-status-' + id);
+            const opts = { method, headers: { 'X-API-Key': apiKey } };
+            if (body) {
+                opts.headers['Content-Type'] = 'application/json';
+                opts.body = JSON.stringify(body);
+            }
             try {
-                const res = await fetch(`./machines/${id}/tv/bedtime`, {
-                    method: 'PUT',
-                    headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                });
+                const res = await fetch(`./machines/${id}/tv/blocks${path}`, opts);
                 const data = await res.json().catch(() => ({}));
-                status.textContent = res.ok
-                    ? `Bedtime ${body.enabled ? `on, ${body.start} → ${body.end}` : 'off'} — the TV follows within ~5 s`
-                    : 'Error: ' + (data.error || res.status);
-                tvPolls[id].bedFilled = false; // show what the server saved
+                if (!res.ok) { status.textContent = 'Error: ' + (data.error || res.status); return; }
+                status.textContent = done + ' — the TV follows within ~5 s';
+                tvPolls[id].blocksDrawn = false; // redraw from what the server saved
                 tvSync(id);
             } catch (e) {
                 status.textContent = 'Network error';
             }
+        }
+
+        function tvSaveBlock(id, key) {
+            const row = document.getElementById(`tv-block-${id}-${key}`);
+            const b = tvBlockFromRow(row);
+            const bid = row.dataset.bid;
+            const what = `${b.purpose || 'Block'} ${b.enabled ? `enabled, ${b.start} → ${b.end}` : 'saved, disabled'}`;
+            if (bid) tvBlockRequest(id, 'PUT', '/' + encodeURIComponent(bid), b, what);
+            else tvBlockRequest(id, 'POST', '', b, what);
+        }
+
+        function tvDeleteBlock(id, key) {
+            const row = document.getElementById(`tv-block-${id}-${key}`);
+            const bid = row.dataset.bid;
+            if (!bid) { row.remove(); return; } // never saved
+            const purpose = tvBlockFromRow(row).purpose || 'this block';
+            if (!confirm(`Delete ${purpose}?`)) return;
+            tvBlockRequest(id, 'DELETE', '/' + encodeURIComponent(bid), null, `Deleted ${purpose}`);
         }
 
         // action: start | add | lock | unlock. duration: true = read the input, a string = fixed (＋15m).

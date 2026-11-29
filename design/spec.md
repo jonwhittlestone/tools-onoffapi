@@ -2774,7 +2774,22 @@ Branch: `feature/living-room-tv`.
 |---|------|-----|--------|-----|--------|
 | 52 | onoffapi | 🔴 | test: `living-room-tv` is seeded as a TV; tokens don't cross TVs; state is per TV | `8a33619` | ✅ |
 | 53 | onoffapi | 🟢 | feat: `living-room-tv` machine with `LIVING_ROOM_TV_TOKEN` | `63af919` | ✅ |
-| 54 | both | — | token on doylestonex, deploy, install and provision the living-room TV, smoke test | | |
+| 54 | both | — | token on doylestonex, deploy, install and provision the living-room TV, smoke test | PR #46 `1e15688`, smoke 06:25 | ✅ |
+
+### Commit 54: deployed, installed and smoke-tested on the living-room TV (2026-11-29, 06:15–06:26)
+
+- **Server:** `LIVING_ROOM_TV_TOKEN` was generated on doylestonex itself (48 hex chars, `.env` backed up to `.env.bak-20261129-061504`, never printed). PR #46 merged as `1e15688`, deployed, health green. Live checks, run on doylestonex so the tokens never left it:
+  - the right token reads `living-room-tv`'s state (200); a wrong token gets 401;
+  - the front-room token on the living-room state gets **401**, and the living-room token on the front-room state gets **401**;
+  - the living-room token on `/tv/unlock` and on `/machines` gets **401**;
+  - the token is not in the machine JSON.
+- **TV:** `make install provision DEVICE=192.168.0.73:44415 TV=living-room-tv` (app `main` `1708f44`, token read over ssh). `TvService` runs in the foreground and the server saw it `online` within seconds.
+- **Smoke test:** a 1-minute START from the API. Someone had started Netflix on the TV at 06:20, so it ran over a real stream:
+  - 06:24:18: the countdown box was drawn (alpha capped at 0.8, as on the front room);
+  - 06:25:17: at zero the TV locked and sent media pause to Netflix;
+  - 06:25:54: the parent code was entered on the TV; `code-unlock reported: HTTP 200`, and the server went `idle` with `code_unlocked_at` set.
+- **Screenshots:** `screencap` returns an empty file on this TV while Netflix is playing (protected content), so the evidence is the TV's log and the server state.
+- **Still to do (Jon):** set the living-room bedtime from the dashboard, and turn off Screen Usage's time limits on this TV.
 
 ## Deployment on doylestonex
 

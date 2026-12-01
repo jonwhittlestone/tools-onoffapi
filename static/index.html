@@ -776,7 +776,9 @@
             if (s.state === 'counting') {
                 p.remaining = s.remaining_secs;
                 count.textContent = fmtSecs(p.remaining);
-                label.textContent = 'screen time remaining' + tvThen(s.lock_screen);
+                label.textContent = s.reason === 'lead'
+                    ? `until ${s.purpose}` + (s.show_from_secs ? ` · on the TV from ${fmtSecs(s.show_from_secs)} left` : '')
+                    : 'screen time remaining' + tvThen(s.lock_screen);
             } else if (s.reason === 'block') {
                 p.remaining = null;
                 count.textContent = blockIcon(s.purpose) + ' ' + s.purpose;
@@ -806,6 +808,7 @@
             document.getElementById('tv-notes-' + id).innerHTML = notes.map(n => `<li>${esc(n)}</li>`).join('');
             // Blocks: summary always current; rows drawn from the server once (so typing isn't overwritten).
             const blocks = s.blocks || [];
+            p.blocks = blocks; // for ② Show the timer's guide line
             const on = blocks.filter(b => b.enabled).length;
             document.getElementById('tv-blocks-summary-' + id).textContent =
                 `🗓 Scheduled blocks · ${blocks.length} (${on} enabled)`;
@@ -879,18 +882,67 @@
             return `
             <div class="tv-block" id="tv-block-${id}-${key}" data-bid="${esc(b.id || '')}">
                 <div class="tv-grid">
+                    <h4 class="tv-step tv-wide">① When</h4>
                     <label class="tv-label tv-wide">Purpose<input class="tv-field" type="text" data-f="purpose" value="${esc(b.purpose || '')}" placeholder="e.g. Midday"></label>
-                    <label class="tv-label">Starts<input class="tv-field" type="time" data-f="start" value="${esc(b.start || '11:00')}"></label>
+                    <label class="tv-label">Starts<input class="tv-field" type="time" data-f="start" value="${esc(b.start || '11:00')}" oninput="tvLeadHint('${id}', '${key}')"></label>
                     <label class="tv-label">Ends<input class="tv-field" type="time" data-f="end" value="${esc(b.end || '14:00')}"></label>
                     <div class="tv-days tv-wide">
                         ${BLOCK_DAYS.map(([n, name]) => `<label class="tv-day"><input type="checkbox" data-day="${n}" ${days.includes(n) ? 'checked' : ''}> ${name}</label>`).join('')}
                     </div>
                     <label class="tv-check tv-wide"><input type="checkbox" data-f="enabled" ${b.enabled ? 'checked' : ''}> Enabled</label>
-                    <div class="tv-wide"><h4 class="tv-step">When it starts</h4>${tvLockFields(id, key, b.lock_screen)}</div>
+                    <div class="tv-wide"><h4 class="tv-step">② Show the timer</h4>${tvLeadFields(id, key, b)}</div>
+                    <div class="tv-wide"><h4 class="tv-step">③ When it starts</h4>${tvLockFields(id, key, b.lock_screen)}</div>
                     <button class="tv-btn" onclick="tvSaveBlock('${id}', '${key}')">Save</button>
                     <button class="tv-btn unlock-btn" onclick="tvDeleteBlock('${id}', '${key}')">Delete</button>
                 </div>
             </div>`;
+        }
+
+        // Feature 17: ② Show the timer, before a block starts — the corner box counts down to it
+        // from when the block before it ends (else midnight). The server works out the real times;
+        // this line is a guide from the saved blocks, ignoring days.
+        function tvLeadFields(id, key, b) {
+            const lead = b.lead === 'whole' || b.lead === 'last_quarter' ? b.lead : 'off';
+            const opt = (value, label) => `<label><input type="radio" name="tv-lead-${id}-${key}" value="${value}" ${value === lead ? 'checked' : ''}
+                onchange="tvLeadHint('${id}', '${key}')"><span>${label}</span></label>`;
+            const { line, hint } = tvLeadText(id, b.id, b.start || '11:00', lead);
+            return `
+                <div class="tv-lead">
+                    <span class="tv-label" data-lead="line">${esc(line)}</span>
+                    <div class="tv-seg tv-seg-3" role="radiogroup" aria-label="Show the timer before it starts">
+                        ${opt('off', 'Off')}${opt('whole', 'Whole time')}${opt('last_quarter', 'Last 25% only')}
+                    </div>
+                    <span class="tv-hint" data-lead="hint">${esc(hint)}</span>
+                </div>`;
+        }
+
+        function tvLeadText(id, bid, start, lead) {
+            const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+            const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m) % 60).padStart(2, '0')}`;
+            const s = mins(start);
+            let from = 0, after = 'midnight';
+            for (const o of (tvPolls[id] && tvPolls[id].blocks) || []) {
+                if (!o.enabled || o.id === bid) continue;
+                const e = mins(o.end);
+                if (e > from && e <= s) { from = e; after = `${o.purpose} ends (${o.end})`; }
+            }
+            const line = `Before it starts: count down to ${start} in the corner, from ${after === 'midnight' ? 'midnight' : 'when ' + after}`;
+            const total = (s - from) * 60;
+            const span = `${hhmm(from)} → ${start} is ${fmtDur(total).replace(/m$/, ' min')}`;
+            const hint = lead === 'whole' ? `${span}: the box counts down to ${start} all along`
+                : lead === 'last_quarter' ? `${span}: nothing on the TV until ${hhmm(s - (s - from) / 4)} (${fmtDur(total / 4).replace(/m$/, ' min')} left), then the box fades in`
+                : 'Nothing on the TV before it starts';
+            return { line, hint };
+        }
+
+        function tvLeadHint(id, key) {
+            const row = document.getElementById(`tv-block-${id}-${key}`);
+            if (!row) return;
+            const box = row.querySelector('.tv-lead');
+            const lead = (box.querySelector('input:checked') || { value: 'off' }).value;
+            const { line, hint } = tvLeadText(id, row.dataset.bid, row.querySelector('[data-f="start"]').value || '00:00', lead);
+            box.querySelector('[data-lead="line"]').textContent = line;
+            box.querySelector('[data-lead="hint"]').textContent = hint;
         }
 
         function tvAddBlockRow(id) {
@@ -906,6 +958,7 @@
                 days: [...row.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => Number(c.dataset.day)),
                 enabled: f('enabled').checked,
                 lock_screen: tvLockFromEl(row.querySelector('.tv-lock')),
+                lead: (row.querySelector('.tv-lead input:checked') || { value: 'off' }).value,
             };
         }
 

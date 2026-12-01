@@ -80,6 +80,7 @@ type tvState struct {
 	LockScreen      *tvLockScreen `json:"lock_screen,omitempty"`      // the session's lock screen (Feature 15); nil = default
 	LockedAt        *time.Time    `json:"locked_at,omitempty"`        // when the session's lock began
 	ShowFromSecs    int           `json:"show_from_secs,omitempty"`   // Feature 16: the TV shows its box from this many seconds left; 0 = all along
+	LeadSkippedAt   *time.Time    `json:"lead_skipped_at,omitempty"`  // a parent acted while a lead-in was showing: it's replaced (Feature 17)
 }
 
 // tvView is what a poll returns: the state settled for "now".
@@ -132,8 +133,60 @@ func (st tvState) view(now time.Time) tvView {
 		v.LockScreen = lockScreenOrDefault(st.LockScreen)
 	case "locked":
 		v.LockScreen, v.LockStartedAt = lockScreenOrDefault(st.LockScreen), st.LockedAt
+	case "idle":
+		// Feature 17: counting down to a block, from the end of the block before it.
+		if b, from, start, ok := st.leadIn(now); ok {
+			v.State, v.Reason, v.Purpose = "counting", "lead", b.Purpose
+			v.RemainingSecs, v.TotalSecs = int(start.Sub(now).Seconds()), int(start.Sub(from).Seconds())
+			if b.Lead == "last_quarter" {
+				v.ShowFromSecs = v.TotalSecs / 4
+			}
+			v.LockScreen = lockScreenOrDefault(b.LockScreen)
+		}
 	}
 	return v
+}
+
+// leadIn is the block being counted down to now (Feature 17), with when its
+// lead-in began — the latest end that day of another enabled block's window,
+// before it starts, else midnight — and when it starts. A parent action while
+// it was showing replaces it. The soonest block wins if two overlap.
+func (st tvState) leadIn(now time.Time) (tvBlock, time.Time, time.Time, bool) {
+	t := now.In(tvLocation)
+	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, tvLocation)
+	var found tvBlock
+	var foundFrom, foundStart time.Time
+	ok := false
+	for _, b := range st.Blocks {
+		if !b.hasLead() {
+			continue
+		}
+		start, _, runs := b.windowOn(midnight)
+		if !runs || !now.Before(start) {
+			continue
+		}
+		from := midnight
+		for _, o := range st.Blocks {
+			if o.ID == b.ID {
+				continue
+			}
+			for _, day := range []time.Time{midnight.AddDate(0, 0, -1), midnight} {
+				if _, to, on := o.windowOn(day); on && to.After(from) && !to.After(start) {
+					from = to
+				}
+			}
+		}
+		if now.Before(from) {
+			continue
+		}
+		if st.LeadSkippedAt != nil && !st.LeadSkippedAt.Before(from) && st.LeadSkippedAt.Before(start) {
+			continue
+		}
+		if !ok || start.Before(foundStart) {
+			found, foundFrom, foundStart, ok = b, from, start, true
+		}
+	}
+	return found, foundFrom, foundStart, ok
 }
 
 // lockingBlock is the enabled block locking the TV now (the one ending latest),
@@ -243,6 +296,10 @@ func newTVStore(path string) *tvStore {
 // morning unlock, or a countdown allowed in the evening). Caller holds mu.
 func (s *tvStore) change(id string, now time.Time, f func(st *tvState)) {
 	st := s.settle(id, now)
+	if _, _, _, showing := st.leadIn(now); showing && (st.State == "idle" || st.State == "") {
+		skipped := now
+		st.LeadSkippedAt = &skipped // a timer, ＋time or Stop replaces the lead-in that's showing
+	}
 	f(&st)
 	st.Rev++
 	if until, ok := st.activeEnds(now); ok && st.State != "locked" {

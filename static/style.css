@@ -166,6 +166,9 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .tv-seg label:first-child span { border-left: none; }
 .tv-seg input:checked + span { background: var(--fg); color: var(--bg); font-weight: 600; }
 .tv-seg input:focus-visible + span { outline: 2px solid #2563eb; outline-offset: -2px; }
+.tv-lead { display: flex; flex-direction: column; gap: 0.4rem; }
+.tv-lead .tv-hint { margin-top: 0; }
+.tv-seg-3 span { font-size: 0.9rem; padding: 0 0.3rem; text-align: center; }
 .tv-preview { align-self: flex-start; font-size: 0.9rem; color: var(--muted); }
 .tv-footer { margin-top: 0.25rem; }
 .tv-primary { font-weight: 600; }

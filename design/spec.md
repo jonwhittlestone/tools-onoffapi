@@ -3045,3 +3045,50 @@ Branches: `feature/16-show-timer` (onoffapi), `feature/v0.5-show-timer` (TV app)
 - **Deploy:** `tv-state.json.bak-20261201-092107`, then deployed at 09:21. Both TVs kept their state, revs and School run, and their 07:45 wake alarm.
 - **TVs:** v0.5.0 (versionCode 6) on both, 101 JVM tests. Smoke test on the front room TV: a 2-minute "Last 25% only" timer showed nothing at 20 s and the box at 0:20 left. The plain lock was put back afterwards.
 
+
+## Feature 17 — Count down to a block beforehand, e.g. to School run at 07:45 (planned 2026-12-01)
+
+> Jon, 2026-12-01: "This block is a scheduled block that runs until 07:45, then the countdown appears for the remaining 30 mins. The overlay time until 07:45 should only become visible in the last 25% to prevent panic." Asked what the 25% is of: **from when Bedtime ends** (06:00 in the living room).
+
+Mock-up approved (`f17b-block.png`, `f17b-tv.png`): a block row gets **Before it starts** [Off] [Whole time] [Last 25% only], with a line working out the times. On the TV the usual corner box counts down to the block's start: nothing from 06:00, the box fades in at 07:19 (26 min left), full at 5:00, then School run's countdown at 07:45. (A first mock-up, hiding the countdown inside School run itself, was a misreading.)
+
+### Decisions (Jon, 2026-12-01)
+
+1. **Both TVs.** Living room: 06:00 → 07:45, the box from 07:19. Front room: Bedtime ends 05:30, the box from 07:11.
+2. **Timers set by hand win.** A parent action while the lead-in is showing (a timer, ＋15, Stop) replaces it for that morning. Unlocking a TV still locked from the night before doesn't: the lead-in then runs.
+3. **No block before it ends that day** (e.g. Bedtime off): count from midnight.
+4. **Silent,** like a timer set by hand.
+
+### Shape
+
+- **Block:** `"lead": "off" | "whole" | "last_quarter"` (missing = off; 400 for anything else).
+- **No TV app change.** Between the lead-in's start (the latest end of another enabled block's window that ends that day before the block starts, else midnight) and the block's start, an idle TV reads as `counting`, with `reason: "lead"`, the block's `purpose`, `remaining_secs` to its start, `total_secs` for the whole lead-in, `show_from_secs` (a quarter) for Last 25% only, and the block's `lock_screen` as "what comes next". v0.5.0 already hides the box above `show_from_secs`, and at zero goes straight to the block's countdown, counting from its start.
+- **Replaced by a parent:** a parent action taken while a lead-in is showing records `lead_skipped_at`; a lead-in whose window contains it isn't shown. The next morning's is.
+
+```go
+// view(): an idle TV before a block with a lead-in reads as counting to its start.
+if b, from, start, ok := st.leadIn(now); ok {
+	v.State, v.Reason, v.Purpose = "counting", "lead", b.Purpose
+	v.RemainingSecs, v.TotalSecs = int(start.Sub(now).Seconds()), int(start.Sub(from).Seconds())
+}
+```
+
+### Commit plan tracker
+
+Branch: `feature/17-lead-in` (onoffapi only).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 96 | onoffapi | 🔴 | test: `lead` validated on blocks; an idle TV before School run reads as counting to 07:45 from Bedtime's end (or midnight), with `show_from_secs` a quarter for Last 25% only; off/missing, other days and Saturdays are idle; a hand-set timer wins; Stop during it cancels that morning only | `0da76df`, `d680662` | ✅ |
+| 97 | onoffapi | 🟢 | feat: lead-ins before blocks | `4ab06f0`, `0b1c3a0` | ✅ |
+| 98 | onoffapi | — | feat(ui): Before it starts on block rows, "until School run" on the card; deploy (back up `tv-state.json` first) | `74929e0`, deployed 10:12, again 10:23 | ✅ |
+| 99 | both TVs | — | smoke test with a short test block on the front room TV; then School run → Last 25% only on both | smoke test 10:15–10:21; School run set 10:22 | ✅ |
+
+### Commits 96–99: built, deployed and switched on (2026-12-01)
+
+- **Numbered block steps:** Jon asked mid-build for block rows to mirror the by-hand steps. They now read ① When · ② Show the timer · ③ When it starts (mock-up re-rendered, then built and approved: "yes").
+- **Local check:** headless Chromium at 400 px, light and dark. The guide line read "Before it starts: count down to 07:45 in the corner, from when Bedtime ends (06:00)", the hint "06:00 → 07:45 is 1h 45 min: nothing on the TV until 07:19 (26 min left)…". Save sent `"lead":"last_quarter"` and it was kept. A test block an hour ahead gave the card "until Test · on the TV from 00:43:30 left". No page errors.
+- **Smoke test, front room TV:** a "Pre" block ending 10:17 and a "Test" block at 10:21 with Last 25% only (a 4-minute lead-in, box from 1:00 left). 10:18: counting on the server, nothing on the TV. 10:20: the box at 0:50. 10:21: Test's lock. Both blocks deleted and the plain lock put back.
+- **A gap found before merging:** overnight the TVs stay locked from the evening until a parent acts. As first built, *any* parent action set `acted_at`, so pressing 🔓 Unlock in the morning would have cancelled that morning's lead-in. Fixed test-first (`d680662` → `0b1c3a0`): only an action taken while a lead-in is showing replaces it. Redeployed 10:23 (`tv-state.json.bak-20261201-102243`).
+- **Switched on:** School run on both TVs → Last 25% only. Tomorrow (2026-12-02), once the TV is unlocked in the morning, the box appears at 07:19 (living room) / 07:11 (front room) and School run's countdown follows at 07:45.
+

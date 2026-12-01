@@ -1,0 +1,51 @@
+package handlers
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// tvLockScreen is what the TV shows when it locks (Feature 15): the default
+// "Screen time is up", or a COUNT-US-DOWN style countdown, e.g. "Let's leave
+// for school" for 30 minutes with voice cues. Sessions and blocks each carry one.
+type tvLockScreen struct {
+	Kind    string `json:"kind"`              // "default" | "countdown"; "" reads as default
+	Purpose string `json:"purpose,omitempty"` // shown on the lock, 1–60 characters
+	Minutes int    `json:"minutes,omitempty"` // 10, 30 or 60: the dashboard's chips
+	Audio   bool   `json:"audio,omitempty"`   // voice cues and the soundscape
+}
+
+const tvLockPurposeMax = 60
+
+func (ls tvLockScreen) validate() error {
+	switch ls.Kind {
+	case "", "default":
+		return nil
+	case "countdown":
+	default:
+		return fmt.Errorf("lock screen kind %q is not default or countdown", ls.Kind)
+	}
+	p := strings.TrimSpace(ls.Purpose)
+	if p == "" {
+		return fmt.Errorf("a countdown lock needs a purpose")
+	}
+	if utf8.RuneCountInString(p) > tvLockPurposeMax {
+		return fmt.Errorf("purpose is longer than %d characters", tvLockPurposeMax)
+	}
+	switch ls.Minutes {
+	case 10, 30, 60:
+		return nil
+	}
+	return fmt.Errorf("countdown minutes must be 10, 30 or 60, not %d", ls.Minutes)
+}
+
+// normal is the stored form: an explicit kind, a trimmed purpose, and nothing
+// extra on a default lock.
+func (ls tvLockScreen) normal() tvLockScreen {
+	if ls.Kind != "countdown" {
+		return tvLockScreen{Kind: "default"}
+	}
+	ls.Purpose = strings.TrimSpace(ls.Purpose)
+	return ls
+}

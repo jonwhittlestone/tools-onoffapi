@@ -22,6 +22,9 @@ type tvBlock struct {
 	Enabled bool           `json:"enabled"`
 	// LockScreen is what the TV shows during the block (Feature 15); nil = default.
 	LockScreen *tvLockScreen `json:"lock_screen,omitempty"`
+	// Lead counts down to the block beforehand (Feature 17): "off" (or missing),
+	// "whole", or "last_quarter" — shown only for the last 25% of the lead-in.
+	Lead string `json:"lead,omitempty"`
 }
 
 func (b tvBlock) validate() error {
@@ -39,11 +42,18 @@ func (b tvBlock) validate() error {
 			return fmt.Errorf("day %d is not 0–6", d)
 		}
 	}
+	switch b.Lead {
+	case "", "off", "whole", "last_quarter":
+	default:
+		return fmt.Errorf("lead %q is not off, whole or last_quarter", b.Lead)
+	}
 	if b.LockScreen != nil {
 		return b.LockScreen.validate()
 	}
 	return nil
 }
+
+func (b tvBlock) hasLead() bool { return b.Lead == "whole" || b.Lead == "last_quarter" }
 
 func (b tvBlock) onDay(d time.Weekday) bool {
 	for _, x := range b.Days {
@@ -75,17 +85,26 @@ func (b tvBlock) activeWindow(now time.Time) (time.Time, time.Time, bool) {
 	t := now.In(tvLocation)
 	for _, back := range []int{0, 1} {
 		day := time.Date(t.Year(), t.Month(), t.Day()-back, 0, 0, 0, 0, tvLocation)
-		if !b.onDay(day.Weekday()) {
-			continue
-		}
-		from := time.Date(day.Year(), day.Month(), day.Day(), start/60, start%60, 0, 0, tvLocation)
-		to := time.Date(day.Year(), day.Month(), day.Day(), end/60, end%60, 0, 0, tvLocation)
-		if end < start {
-			to = to.AddDate(0, 0, 1) // spans midnight
-		}
-		if !now.Before(from) && now.Before(to) {
+		from, to, ok := b.windowOn(day)
+		if ok && !now.Before(from) && now.Before(to) {
 			return from, to, true
 		}
 	}
 	return time.Time{}, time.Time{}, false
+}
+
+// windowOn is the window that starts on day (a London midnight), if the block
+// is enabled and runs that day.
+func (b tvBlock) windowOn(day time.Time) (time.Time, time.Time, bool) {
+	start, err1 := parseHHMM(b.Start)
+	end, err2 := parseHHMM(b.End)
+	if !b.Enabled || err1 != nil || err2 != nil || start == end || !b.onDay(day.Weekday()) {
+		return time.Time{}, time.Time{}, false
+	}
+	from := time.Date(day.Year(), day.Month(), day.Day(), start/60, start%60, 0, 0, tvLocation)
+	to := time.Date(day.Year(), day.Month(), day.Day(), end/60, end%60, 0, 0, tvLocation)
+	if end < start {
+		to = to.AddDate(0, 0, 1) // spans midnight
+	}
+	return from, to, true
 }

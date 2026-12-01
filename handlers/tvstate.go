@@ -79,6 +79,7 @@ type tvState struct {
 	CodeUnlockedAt  *time.Time    `json:"code_unlocked_at,omitempty"` // last unlocked with the parent code on the TV
 	LockScreen      *tvLockScreen `json:"lock_screen,omitempty"`      // the session's lock screen (Feature 15); nil = default
 	LockedAt        *time.Time    `json:"locked_at,omitempty"`        // when the session's lock began
+	ShowFromSecs    int           `json:"show_from_secs,omitempty"`   // Feature 16: the TV shows its box from this many seconds left; 0 = all along
 }
 
 // tvView is what a poll returns: the state settled for "now".
@@ -96,6 +97,7 @@ type tvView struct {
 	CodeUnlockedAt *time.Time    `json:"code_unlocked_at,omitempty"`
 	LockScreen     *tvLockScreen `json:"lock_screen,omitempty"`     // while counting: what comes next; while locked: what's showing
 	LockStartedAt  *time.Time    `json:"lock_started_at,omitempty"` // when the lock began: what a countdown lock counts from
+	ShowFromSecs   int           `json:"show_from_secs,omitempty"`  // while counting: hide the box above this many seconds left
 }
 
 func (st tvState) view(now time.Time) tvView {
@@ -125,6 +127,7 @@ func (st tvState) view(now time.Time) tvView {
 		if st.EndsAt != nil {
 			v.RemainingSecs = int(st.EndsAt.Sub(now).Seconds())
 			v.TotalSecs = st.TotalSecs
+			v.ShowFromSecs = st.ShowFromSecs
 		}
 		v.LockScreen = lockScreenOrDefault(st.LockScreen)
 	case "locked":
@@ -252,11 +255,12 @@ func (s *tvStore) change(id string, now time.Time, f func(st *tvState)) {
 
 // start begins (or replaces) a countdown of d.
 func (s *tvStore) start(id string, d time.Duration, now time.Time) {
-	s.startWith(id, d, tvLockScreen{}, now)
+	s.startWith(id, d, tvLockScreen{}, "", now)
 }
 
-// startWith is start with the lock screen to show when it runs out (Feature 15).
-func (s *tvStore) startWith(id string, d time.Duration, ls tvLockScreen, now time.Time) {
+// startWith is start with the lock screen to show when it runs out (Feature 15),
+// and whether the TV shows its box all along or only for the last quarter (Feature 16).
+func (s *tvStore) startWith(id string, d time.Duration, ls tvLockScreen, show string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.change(id, now, func(st *tvState) {
@@ -264,6 +268,10 @@ func (s *tvStore) startWith(id string, d time.Duration, ls tvLockScreen, now tim
 		st.State, st.EndsAt, st.CodeUnlockedAt = "counting", &end, nil
 		st.TotalSecs = int(d.Seconds())
 		st.LockScreen, st.LockedAt = ls.normal().orNil(), nil
+		st.ShowFromSecs = 0
+		if show == "last_quarter" {
+			st.ShowFromSecs = st.TotalSecs / 4 // fixed at start: ＋time doesn't move it
+		}
 	})
 }
 
@@ -276,6 +284,8 @@ func (s *tvStore) add(id string, d time.Duration, now time.Time) {
 		end, total := now.Add(d), int(d.Seconds())
 		if st.State == "counting" && st.EndsAt != nil {
 			end, total = st.EndsAt.Add(d), st.TotalSecs+int(d.Seconds())
+		} else {
+			st.ShowFromSecs = 0 // a fresh countdown is shown all along
 		}
 		st.State, st.EndsAt, st.CodeUnlockedAt, st.TotalSecs = "counting", &end, nil, total
 		st.LockedAt = nil // the session's lock screen carries over
@@ -292,6 +302,7 @@ func (s *tvStore) lock(id string) {
 		at := now
 		st.State, st.EndsAt, st.CodeUnlockedAt = "locked", nil, nil
 		st.LockScreen, st.LockedAt = nil, &at // LOCK NOW is the default lock
+		st.ShowFromSecs = 0
 	})
 }
 
@@ -303,6 +314,7 @@ func (s *tvStore) unlock(id string, now time.Time) {
 	s.change(id, now, func(st *tvState) {
 		st.State, st.EndsAt, st.CodeUnlockedAt = "idle", nil, nil
 		st.LockScreen, st.LockedAt = nil, nil
+		st.ShowFromSecs = 0
 	})
 }
 
@@ -315,6 +327,7 @@ func (s *tvStore) codeUnlock(id string, now time.Time) {
 		at := now
 		st.State, st.EndsAt, st.CodeUnlockedAt = "idle", nil, &at
 		st.LockScreen, st.LockedAt = nil, nil
+		st.ShowFromSecs = 0
 	})
 }
 

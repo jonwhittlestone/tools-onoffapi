@@ -3045,3 +3045,41 @@ Branches: `feature/16-show-timer` (onoffapi), `feature/v0.5-show-timer` (TV app)
 - **Deploy:** `tv-state.json.bak-20261201-092107`, then deployed at 09:21. Both TVs kept their state, revs and School run, and their 07:45 wake alarm.
 - **TVs:** v0.5.0 (versionCode 6) on both, 101 JVM tests. Smoke test on the front room TV: a 2-minute "Last 25% only" timer showed nothing at 20 s and the box at 0:20 left. The plain lock was put back afterwards.
 
+
+## Feature 17 — Count down to a block beforehand, e.g. to School run at 07:45 (planned 2026-12-01)
+
+> Jon, 2026-12-01: "This block is a scheduled block that runs until 07:45, then the countdown appears for the remaining 30 mins. The overlay time until 07:45 should only become visible in the last 25% to prevent panic." Asked what the 25% is of: **from when Bedtime ends** (06:00 in the living room).
+
+Mock-up approved (`f17b-block.png`, `f17b-tv.png`): a block row gets **Before it starts** [Off] [Whole time] [Last 25% only], with a line working out the times. On the TV the usual corner box counts down to the block's start: nothing from 06:00, the box fades in at 07:19 (26 min left), full at 5:00, then School run's countdown at 07:45. (A first mock-up, hiding the countdown inside School run itself, was a misreading.)
+
+### Decisions (Jon, 2026-12-01)
+
+1. **Both TVs.** Living room: 06:00 → 07:45, the box from 07:19. Front room: Bedtime ends 05:30, the box from 07:11.
+2. **Timers set by hand win.** A parent action during the lead-in (a timer, ＋15, Stop, the parent code) replaces it for that morning.
+3. **No block before it ends that day** (e.g. Bedtime off): count from midnight.
+4. **Silent,** like a timer set by hand.
+
+### Shape
+
+- **Block:** `"lead": "off" | "whole" | "last_quarter"` (missing = off; 400 for anything else).
+- **No TV app change.** Between the lead-in's start (the latest end of another enabled block's window that ends that day before the block starts, else midnight) and the block's start, an idle TV reads as `counting`, with `reason: "lead"`, the block's `purpose`, `remaining_secs` to its start, `total_secs` for the whole lead-in, `show_from_secs` (a quarter) for Last 25% only, and the block's `lock_screen` as "what comes next". v0.5.0 already hides the box above `show_from_secs`, and at zero goes straight to the block's countdown, counting from its start.
+- **Replaced by a parent:** every parent action records `acted_at`; a lead-in whose window contains it isn't shown. The next morning's is.
+
+```go
+// view(): an idle TV before a block with a lead-in reads as counting to its start.
+if b, from, start, ok := st.leadIn(now); ok {
+	v.State, v.Reason, v.Purpose = "counting", "lead", b.Purpose
+	v.RemainingSecs, v.TotalSecs = int(start.Sub(now).Seconds()), int(start.Sub(from).Seconds())
+}
+```
+
+### Commit plan tracker
+
+Branch: `feature/17-lead-in` (onoffapi only).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 96 | onoffapi | 🔴 | test: `lead` validated on blocks; an idle TV before School run reads as counting to 07:45 from Bedtime's end (or midnight), with `show_from_secs` a quarter for Last 25% only; off/missing, other days and Saturdays are idle; a hand-set timer wins; Stop during it cancels that morning only | | ⬜ |
+| 97 | onoffapi | 🟢 | feat: lead-ins before blocks | | ⬜ |
+| 98 | onoffapi | — | feat(ui): Before it starts on block rows, "until School run" on the card; deploy (back up `tv-state.json` first) | | ⬜ |
+| 99 | both TVs | — | smoke test with a short test block on the front room TV; then School run → Last 25% only on both | | ⬜ |

@@ -739,7 +739,9 @@
                                oninput="tvUntilPreview('${id}')">
                         <span class="tv-hint" id="tv-until-preview-${id}"></span>
                     </div>
-                    <h4 class="tv-step">② When time's up</h4>
+                    <h4 class="tv-step">② Show the timer</h4>
+                    ${tvShowFields(id)}
+                    <h4 class="tv-step">③ When time's up</h4>
                     ${tvLockFields(id, 'session', null)}
                     <div class="tv-grid tv-footer">
                         <button class="tv-btn" onclick="tvCancelSetup('${id}')">Cancel</button>
@@ -861,6 +863,7 @@
             const secs = tvUntilSecs(text);
             document.getElementById('tv-until-preview-' + id).textContent =
                 secs == null ? (text.trim() ? '24-hour, e.g. 08:30' : '') : `→ ${fmtDur(secs)}`;
+            tvShowHint(id);
         }
 
         // --- Scheduled blocks (Feature 11) ---
@@ -1006,6 +1009,53 @@
             document.getElementById('tv-new-' + id).hidden = show || !counting;
         }
 
+        // Feature 16: ② Show the timer, the whole time or only the last 25%. The choice is
+        // remembered per TV in this browser (a convenience: Whole time if it can't be read).
+        function tvShowStored(id) {
+            try { return localStorage.getItem('tvShow:' + id) === 'last_quarter' ? 'last_quarter' : 'whole'; } catch { return 'whole'; }
+        }
+
+        function tvShowFields(id) {
+            const show = tvShowStored(id);
+            const opt = (value, label) => `<label><input type="radio" name="tv-show-${id}" value="${value}" ${value === show ? 'checked' : ''}
+                onchange="tvShowPick('${id}', this.value)"><span>${label}</span></label>`;
+            return `
+                <div class="tv-seg" role="radiogroup" aria-label="Show the timer">${opt('whole', 'Whole time')}${opt('last_quarter', 'Last 25% only')}</div>
+                <span class="tv-hint" id="tv-show-hint-${id}">${tvShowHintText(show, 3600)}</span>`;
+        }
+
+        function tvShowPick(id, value) {
+            try { localStorage.setItem('tvShow:' + id, value); } catch { /* remembered for this page only */ }
+            tvShowHint(id);
+        }
+
+        function tvShowValue(id) {
+            const el = document.querySelector(`input[name="tv-show-${id}"]:checked`);
+            return el ? el.value : 'whole';
+        }
+
+        // "1h30m" → 5400; null if it isn't one.
+        function tvDurSecs(text) {
+            const m = /^(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?$/.exec(text.trim());
+            if (!m || !(m[1] || m[2] || m[3])) return null;
+            return (Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3] || 0);
+        }
+
+        function tvShowHintText(show, secs) {
+            if (show !== 'last_quarter') return 'On the TV from the start';
+            if (!secs) return 'Nothing on the TV until the last quarter, then the box fades in';
+            const mins = t => fmtDur(t).replace(/m$/, ' min'); // the mock-up's "15 min"
+            return `${mins(secs)} → nothing on the TV until ${mins(secs / 4)} left, then the box fades in`;
+        }
+
+        function tvShowHint(id) {
+            const el = document.getElementById('tv-show-hint-' + id);
+            if (!el) return;
+            const until = document.getElementById('tv-until-' + id).value;
+            const secs = until.trim() ? tvUntilSecs(until) : tvDurSecs(document.getElementById('tv-duration-' + id).value);
+            el.textContent = tvShowHintText(tvShowValue(id), secs);
+        }
+
         function tvPickDuration(id, d) {
             document.getElementById('tv-duration-' + id).value = d;
             document.getElementById('tv-until-' + id).value = '';
@@ -1034,7 +1084,7 @@
             if (!duration) { status.textContent = 'Enter a duration first'; return; }
             const ls = tvLockFromEl(document.getElementById('tv-setup-' + id).querySelector('.tv-lock'));
             if (ls.kind === 'countdown' && !ls.purpose) { status.textContent = 'Give the countdown a purpose, e.g. Bath time'; return; }
-            tvAction(id, 'start', duration, ls);
+            tvAction(id, 'start', duration, ls, tvShowValue(id));
         }
 
         // Preview: a picture of the TV screen, drawn here and opened in a new tab.
@@ -1073,14 +1123,17 @@
         }
 
         // action: start | add | lock | unlock. duration: true = read the input, a string = fixed (＋15m).
-        async function tvAction(id, action, duration, lockScreen) {
+        async function tvAction(id, action, duration, lockScreen, showTimer) {
             const status = document.getElementById('tv-status-' + id);
             const opts = { method: 'POST', headers: { 'X-API-Key': apiKey } };
             if (duration) {
                 const d = duration === true ? document.getElementById('tv-duration-' + id).value.trim() : duration;
                 if (!d) { status.textContent = 'Enter a duration first'; return; }
                 opts.headers['Content-Type'] = 'application/json';
-                opts.body = JSON.stringify(lockScreen ? { duration: d, lock_screen: lockScreen } : { duration: d });
+                const body = { duration: d };
+                if (lockScreen) body.lock_screen = lockScreen;
+                if (showTimer) body.show_timer = showTimer;
+                opts.body = JSON.stringify(body);
             }
             status.textContent = '…';
             try {

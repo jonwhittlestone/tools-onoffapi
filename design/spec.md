@@ -2960,7 +2960,7 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 76 | countusdown | — | generic phrases in `phrases.yaml`, re-render, `audio-verify` with Whisper | | |
+| 76 | countusdown | — | generic phrases in `phrases.yaml`, re-render, `audio-verify` with Whisper | `8b82876` (countusdown), PR #21 | ✅ |
 | 77 | onoffapi | 🔴 | test: `tvLockScreen.validate` — default, countdown needs a purpose (1–60 chars) and 10/30/60 minutes; missing means default | `7e117a8` | ✅ |
 | 78 | onoffapi | 🟢 | feat: `tvLockScreen` | `6ab5cd3` | ✅ |
 | 79 | onoffapi | 🔴 | test: start / start-until take `lock_screen`; a run-out session reports it with `lock_started_at` = its end; a block carries its own and reports its window start; blocks without one read as default | `b449e4c` | ✅ |
@@ -2968,12 +2968,12 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
 | 81 | onoffapi | 🔴 | test: "School run" seeded once on both TVs — 07:45–08:15, Mon–Fri, countdown 30 min, audio on, disabled | `f214b03` | ✅ |
 | 82 | onoffapi | 🟢 | feat: seed the School run block | `64357be` | ✅ |
 | 83 | onoffapi | — | feat(ui): ① Time limit / ② When time's up, ▶️ Save and Start, previews in a new tab, ② on each block row; deploy, back up `tv-state.json` first | `e49dc85`, deployed 06:02 | ✅ |
-| 84 | tv app | 🔴 | test: parse `lock_screen` + `lock_started_at`; `CountdownLock` counts down from the lock's start, 0 = time's up and still locked; offline from the cached session end or block start; parent code still dismisses | | |
-| 85 | tv app | 🟢 | feat: `Screen.CountdownLock` in `Decide` | | |
-| 86 | tv app | 🔴 | test: move COUNT-US-DOWN's cue tests over (`Cues`, `VoicePicker` tiers, late cues after zero) | | |
-| 87 | tv app | 🟢 | feat: the cue scheduler and voice picker, plus the generic clips and soundscape as assets | | |
-| 88 | tv app | — | feat(ui): countdown lock overlay (ring, minutes, purpose, until, time's up), audio playback, wake at a block's start; v0.4.0 | | |
-| 89 | both TVs | — | install; test with a block two minutes ahead; then, with Jon's OK, enable School run and turn off COUNT-US-DOWN's 07:45 schedule (the app stays installed for now) | | |
+| 84 | tv app | 🔴 | test: parse `lock_screen` + `lock_started_at`; `CountdownLock` counts down from the lock's start, 0 = time's up and still locked; offline from the cached session end or block start; parent code still dismisses | `304702e` (tv) | ✅ |
+| 85 | tv app | 🟢 | feat: `Screen.CountdownLock` in `Decide` | `504194f` (tv) | ✅ |
+| 86 | tv app | 🔴 | test: move COUNT-US-DOWN's cue tests over (`Cues`, `VoicePicker` tiers, late cues after zero) | `23d24d6` (tv) | ✅ |
+| 87 | tv app | 🟢 | feat: the cue scheduler and voice picker, plus the generic clips and soundscape as assets | `dc5b292` (tv) | ✅ |
+| 88 | tv app | — | feat(ui): countdown lock overlay (ring, minutes, purpose, until, time's up), audio playback, wake at a block's start; v0.4.0 | `6a172aa` (tv), PR #4 `a4bc125` | ✅ |
+| 89 | both TVs | — | install; test with a block two minutes ahead; then, with Jon's OK, enable School run and turn off COUNT-US-DOWN's 07:45 schedule (the app stays installed for now) | front room 06:23 | 🟡 living room, sound, cut-over |
 
 ### Commit 83: dashboard and deploy (2026-12-01)
 

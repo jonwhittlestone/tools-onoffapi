@@ -19,7 +19,7 @@ func TestTVBlocks_PostThenStateLocksAtNight(t *testing.T) {
 		t.Errorf("21:00: want locked by Bedtime until 05:30, got %v", st)
 	}
 	blocks, _ := st["blocks"].([]any)
-	if len(blocks) != 2 { // seeded Midday + Bedtime
+	if len(blocks) != 3 { // seeded Midday + School run, + Bedtime
 		t.Errorf("want 2 blocks in the reply, got %v", st["blocks"])
 	}
 	bt, _ := st["bedtime"].(map[string]any)
@@ -32,10 +32,10 @@ func TestTVBlocks_PutAndDelete(t *testing.T) {
 	_, mux := newClockedTVHandler(t, london(2026, 11, 28, 12, 0))
 	_, st := tvDo(t, mux, "GET", "/machines/front-room-tv/tv/state", "", nil)
 	blocks, _ := st["blocks"].([]any)
-	if len(blocks) != 1 {
-		t.Fatalf("want the seeded Midday block in the dashboard read, got %v", st["blocks"])
+	if len(blocks) != 2 {
+		t.Fatalf("want the seeded Midday and School run blocks in the dashboard read, got %v", st["blocks"])
 	}
-	mid := blocks[0].(map[string]any)
+	mid := blocks[0].(map[string]any) // Midday is seeded first
 	id := mid["id"].(string)
 
 	body := `{"purpose":"Midday","start":"11:00","end":"14:00","days":[0,1,2,3,4,5,6],"enabled":true}`

@@ -2915,7 +2915,66 @@ Planned as a per-TV setting that only hides the timer box, with the countdown an
 - **System-mode gaps fixed:** three rules only applied when Dark was picked by hand: the timer display background, the lock badge colour and the TV form fields. Each now has a `prefers-color-scheme` twin. `color-scheme` is set on the root, so dropdowns, inputs and scrollbars follow the theme.
 - **Checked:** a headless Chromium run against a local build, with the device in light and in dark. All four choices (System → Light → Dark → System) gave the right background and survived a reload.
 
-## Deployment on doylestonex
+## Feature 15 — Countdown lock screens: COUNT-US-DOWN moves into the screen-time app (planned 2026-12-01)
+
+> Jon's sketch, `random_9.pdf` (reMarkable, 2026-12-01): "Merging tools-countusdown and tools-tv-screentime. When configuring a screentime session, if there was extra config params for specifying the behaviour of the final lock screen, the count-us-down app could be amalgamated into the screentime app and then uninstalled/deprecated. This behaviour would also be added to the scheduled block interface as well." The audio is school-specific, so the phrases should be reworded to be generic. A wizard: the user must choose a time limit, then the lock screen behaviour, then **Save** to persist, at which point the steps collapse and the block is activated. The same goes for scheduled blocks. Scaffold a weekday block on both TVs with a 30-minute countdown on the lock screen. The mockup is rough, with many nested boxes; open to suggestions for mobile. Preview links can just be generated images that open in a new browser window. Later: uninstall COUNT-US-DOWN once happy, and give the screen-time app some marketing polish.
+
+**Why (2026-11-30):** with both apps on a TV, the 07:40 warning box sat on top of the screen-time box, and at 07:45 the screen-time lock covered COUNT-US-DOWN's takeover. One app that owns the screen can't clash with itself.
+
+### Decisions (Jon, 2026-12-01)
+
+1. **At 0:00 the countdown lock stays locked.** It shows "time's up", plays the "late" cues if audio is on, and stays until the block ends or a parent unlocks it (dashboard or parent code), like COUNT-US-DOWN.
+2. **Scaffold: "School run", 07:45 → 08:15, Mon–Fri, both TVs.** A countdown lock of 30 minutes, purpose "Let's leave for school", audio on. It is seeded **disabled**, because COUNT-US-DOWN still runs the school run until the cut-over (Commit 89).
+3. **▶️ Save and Start starts the timer.** Step 1 picks the time limit and step 2 the lock screen. **▶️ Save and Start** (Jon's label) starts the session and collapses the steps. A block row keeps a plain **Save**, since saving a block doesn't start anything. ＋15 min and Unlock stay instant, since they act on a running timer.
+4. **A block wakes the TV at its start,** out of the screensaver, as COUNT-US-DOWN's takeover does. **No 5-minute warning box** before a block.
+5. **The voices are reworded to be generic** in the COUNT-US-DOWN pipeline (`pipeline/phrases.yaml`), for example "10 minutes left" and "Time's up", since the purpose is free text now. They're re-rendered with the same local Kokoro and Chatterbox voices, then copied into the screen-time app.
+
+### Shape
+
+- **Lock screen setting** (on a session and on each block): `{"kind": "default"}`, or `{"kind": "countdown", "purpose": "Let's leave for school", "minutes": 30, "audio": true}`. Minutes is one of 10 / 30 / 60, the mockup's chips. The purpose is 1–60 characters. A missing setting means default, so older blocks and today's app are unaffected.
+- **When the lock begins** is what the countdown counts from. For a session that's the moment it runs out (`ends_at`). For a block it's the start of the current window. The poll reply gains `lock_screen` and `lock_started_at` whenever it says `locked`. Offline, the TV works both out from its cache: a session from its cached end, a block from its start time.
+- **TV app (v0.4.0):** a new `Screen.CountdownLock(purpose, secsLeft, audio)` beside `Lock`. The overlay draws COUNT-US-DOWN's look, re-drawn with Views and Canvas like `TimeWedge`: a draining ring, the minutes number, the purpose, and "until 08:15". At 0:00 it shows "Time's up". The parent code dismisses it like any lock. The audio is COUNT-US-DOWN's `CueScheduler`, `VoicePicker` and ExoPlayer, moved over with their JVM tests, plus the rain/pad/pulse soundscape.
+- **Waking the TV:** at a block's start the app wakes the screen and ends the screensaver, using the same `setTurnScreenOn` approach as COUNT-US-DOWN's `TakeoverActivity`. An `AlarmManager` alarm, set for the next enabled block start, makes sure it happens even between polls.
+- **Dashboard, flattened for mobile:** two headed sections inside the card instead of nested boxes. **① Time limit** has the chips 30m / 1h, a duration field and "until HH:MM". **② When time's up** has a two-way switch, [🔒 Lock] [⏳ Countdown]. Countdown shows Purpose, the 10 / 30 / 60 chips and an Audio switch. A sticky **Cancel · ▶️ Save and Start** row sits at the bottom. A running timer collapses this to its current line plus ＋15 min and Unlock. Each block row gets the same ② section.
+- **Previews:** "Preview" builds an SVG of the TV screen in the browser and opens it in a new tab. It shows the countdown ring with the chosen purpose and minutes, or the default lock. There's no server call, so no API key is needed in the new tab.
+
+```go
+// One setting for both sessions and blocks.
+type tvLockScreen struct {
+	Kind    string `json:"kind"`              // "default" | "countdown"
+	Purpose string `json:"purpose,omitempty"` // shown on the lock, 1–60 chars
+	Minutes int    `json:"minutes,omitempty"` // 10, 30 or 60
+	Audio   bool   `json:"audio,omitempty"`
+}
+```
+
+```kotlin
+// Decide: a lock that has a countdown setting counts down from when the lock began.
+val left = ls.minutes * 60 - Duration.between(lockStartedAt, now).seconds
+Screen.CountdownLock(ls.purpose, left.coerceAtLeast(0).toInt(), ls.audio) // 0 = "time's up"
+```
+
+### Commit plan tracker
+
+Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (onoffapi), `feature/v0.4-countdown-lock` (TV app).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 76 | countusdown | — | generic phrases in `phrases.yaml`, re-render, `audio-verify` with Whisper | | |
+| 77 | onoffapi | 🔴 | test: `tvLockScreen.validate` — default, countdown needs a purpose (1–60 chars) and 10/30/60 minutes; missing means default | | |
+| 78 | onoffapi | 🟢 | feat: `tvLockScreen` | | |
+| 79 | onoffapi | 🔴 | test: start / start-until take `lock_screen`; a run-out session reports it with `lock_started_at` = its end; a block carries its own and reports its window start; blocks without one read as default | | |
+| 80 | onoffapi | 🟢 | feat: lock screens on sessions and blocks | | |
+| 81 | onoffapi | 🔴 | test: "School run" seeded once on both TVs — 07:45–08:15, Mon–Fri, countdown 30 min, audio on, disabled | | |
+| 82 | onoffapi | 🟢 | feat: seed the School run block | | |
+| 83 | onoffapi | — | feat(ui): ① Time limit / ② When time's up, ▶️ Save and Start, previews in a new tab, ② on each block row; deploy, back up `tv-state.json` first | | |
+| 84 | tv app | 🔴 | test: parse `lock_screen` + `lock_started_at`; `CountdownLock` counts down from the lock's start, 0 = time's up and still locked; offline from the cached session end or block start; parent code still dismisses | | |
+| 85 | tv app | 🟢 | feat: `Screen.CountdownLock` in `Decide` | | |
+| 86 | tv app | 🔴 | test: move COUNT-US-DOWN's cue tests over (`Cues`, `VoicePicker` tiers, late cues after zero) | | |
+| 87 | tv app | 🟢 | feat: the cue scheduler and voice picker, plus the generic clips and soundscape as assets | | |
+| 88 | tv app | — | feat(ui): countdown lock overlay (ring, minutes, purpose, until, time's up), audio playback, wake at a block's start; v0.4.0 | | |
+| 89 | both TVs | — | install; test with a block two minutes ahead; then, with Jon's OK, enable School run and turn off COUNT-US-DOWN's 07:45 schedule (the app stays installed for now) | | |
+
 
 ### Nginx reverse proxy config (matches kaizen pattern)
 

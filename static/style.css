@@ -1,16 +1,19 @@
 /* Theme variables — light default, dark override, OS preference fallback */
 :root {
+    color-scheme: light;
     --bg: #ffffff; --fg: #111111;
     --card-border: #dddddd; --muted: #555555;
     --login-border: #dddddd;
 }
 [data-theme="dark"] {
+    color-scheme: dark;
     --bg: #1a1a1a; --fg: #eeeeee;
     --card-border: #444444; --muted: #aaaaaa;
     --login-border: #444444;
 }
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
+        color-scheme: dark;
         --bg: #1a1a1a; --fg: #eeeeee;
         --card-border: #444444; --muted: #aaaaaa;
         --login-border: #444444;
@@ -48,10 +51,12 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 /* Live countdown display — shown only when a timer is active */
 .st-timer-display { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 1rem; padding: 0.75rem 1rem; background: rgba(0,0,0,0.04); border-radius: 6px; }
 [data-theme="dark"] .st-timer-display { background: rgba(255,255,255,0.06); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .st-timer-display { background: rgba(255,255,255,0.06); } }
 .st-countdown { font-size: 2.4rem; font-weight: bold; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .st-label { font-size: 0.85rem; color: var(--muted); }
 .st-lock-badge { font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: #f59e0b22; color: #b45309; }
 [data-theme="dark"] .st-lock-badge { background: #f59e0b22; color: #fbbf24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .st-lock-badge { color: #fbbf24; } }
 
 .screentime-tabs { display: flex; gap: 0.25rem; margin-bottom: 0.9rem; border-bottom: 2px solid var(--card-border); }
 .screentime-tab {
@@ -131,6 +136,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .tv-field { box-sizing: border-box; width: 100%; height: auto; min-height: var(--tv-h); padding: 0 0.75rem; font-size: 1rem; font-variant-numeric: tabular-nums;
             background: var(--bg); color: var(--fg); border: 1px solid var(--card-border); border-radius: 4px; }
 [data-theme="dark"] .tv-field { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tv-field { color-scheme: dark; } }
 .tv-btn { box-sizing: border-box; width: 100%; min-height: var(--tv-h); margin: 0; padding: 0.4rem 0.75rem; font-size: 1rem; }
 .tv-wide { grid-column: 1 / -1; }
 .tv-hint { grid-column: 1 / -1; margin-top: -0.25rem; font-size: 0.85rem; color: var(--muted); }

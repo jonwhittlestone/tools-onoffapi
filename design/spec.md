@@ -2906,6 +2906,15 @@ Branch: `feature/v0.3-wedge` in `tools-tv-screentime`.
 
 Planned as a per-TV setting that only hides the timer box, with the countdown and blocks still locking. **Dropped (Jon):** ■ Stop timer already hides the box for adults. It ends the countdown, so nothing locks at 0:00, and it pauses a bedtime or block running at the time until that block ends. A hidden countdown that still locks would only catch adults out mid-film.
 
+## Feature 14 — Theme: Light / Dark / System (2026-12-01)
+
+> can you add a light, dark, system theme mode toggle to the dashboard, and deploy
+
+- **Before:** Commit 17's 🌓 button only flipped between light and dark. Once pressed, it saved a choice, and there was no way back to following the device.
+- **Now:** a `<select>` next to the network mode: 🌓 System / ☀️ Light / 🌙 Dark. System removes `data-theme` and the saved choice, so `prefers-color-scheme` decides. Light and Dark set `data-theme` and are saved in `localStorage` as before.
+- **System-mode gaps fixed:** three rules only applied when Dark was picked by hand: the timer display background, the lock badge colour and the TV form fields. Each now has a `prefers-color-scheme` twin. `color-scheme` is set on the root, so dropdowns, inputs and scrollbars follow the theme.
+- **Checked:** a headless Chromium run against a local build, with the device in light and in dark. All four choices (System → Light → Dark → System) gave the right background and survived a reload.
+
 ## Deployment on doylestonex
 
 ### Nginx reverse proxy config (matches kaizen pattern)

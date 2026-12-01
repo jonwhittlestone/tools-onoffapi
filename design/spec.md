@@ -2981,3 +2981,14 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
 - **Two fixes found by that check:** `display: flex` on the new sections beat the `hidden` attribute, so `.tv-panel [hidden]` now forces `display: none`. ✎ New timer read the state before it was recorded. Also, a block row had two fields called "Purpose", so the countdown's is now "Purpose (shown on the TV)".
 - **Not done:** the plan's sticky Cancel · Save row became a normal row at the end of the steps. Sticky inside a card on a phone covered the fields below it.
 - **Deploy:** `tv-state.json.bak-20261201-060159`, then deployed at 06:02. Both TVs online, revs unchanged (24, 29), existing blocks kept, and School run added disabled with its 30-minute countdown.
+
+### Living-room install, sound test and cut-over (2026-12-01)
+
+- **Living room TV:** reachable again on 192.168.0.73:5555. v0.4.0 installed (versionCode 5), service running.
+- **Sound test:** a 1-minute timer whose lock was a 10-minute "Sound test" countdown with audio. At 08:18 the box played the voice line, then the bed, over HDMI at full volume, unmuted. Jon heard nothing in the room on the first try (by the time he looked, the plain lock was back), so it was re-run at 09:03 and he heard it. The TV goes through the LG and a Sonos soundbar. Both times the plain lock was put back afterwards.
+- **Overlap seen:** at 08:18 COUNT-US-DOWN's own 07:45 run was still playing its bed on the same TV, which is why the cut-over turns both changes on together.
+- **Cut-over (Jon: "yes", 09:1x):**
+  - School run block enabled on both TVs (`PUT …/tv/blocks/school-run`). Each box armed a `WakeReceiver` alarm for 2026-12-02 07:45.
+  - COUNT-US-DOWN's School run preset set to "Starts by itself: Off" on both TVs. Neither TV had ever saved a preset (both ran on the seeds), and the lock covered the app's editor. So the app was force-stopped, which cleared its 07:40 warning and 07:45 start alarms, and `shared_prefs/presets.xml` was written via `run-as` with the three seeds, School run without a schedule: what the editor saves for "Off". The app now says "Nothing scheduled". Manual presets still work.
+  - To undo: tick off School run on the dashboard, and delete `presets.xml` (`adb shell run-as uk.howapped.countusdown rm shared_prefs/presets.xml`), then open COUNT-US-DOWN once.
+- **To check:** the 2026-12-02 07:45 takeover on both TVs.

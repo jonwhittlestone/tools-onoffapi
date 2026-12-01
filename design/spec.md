@@ -3041,7 +3041,7 @@ Branches: `feature/16-show-timer` (onoffapi), `feature/v0.5-show-timer` (TV app)
 
 - **Mock-up first** (the new rule): Jon approved the mock-up and the four decisions ("All as proposed").
 - **Local check:** headless Chromium at 400 px, light and dark. Steps read ① ② ③. The hint follows the limit ("1h → nothing on the TV until 15 min left…", "until" times too). ▶️ Save and Start sent `"show_timer":"last_quarter"` and the server answered `show_from_secs: 900`. The choice survived a reload; Whole time sends `"whole"`. No page errors. The hint's "15m" became "15 min" to match the mock-up.
-- **A slip:** commit 91 was first made with a failing test, because `go test | tail` hid the exit code. The fix (the TV's poll reply is built separately in `getTV` and needed `show_from_secs` too) was folded into it before pushing.
+- **A slip:** commit 91 was first made with a failing test, because `go test | tail` hid the exit code. The fix (the TV's poll reply is built separately in `getTVState` and needed `show_from_secs` too) was folded into it before pushing.
 - **Deploy:** `tv-state.json.bak-20261201-092107`, then deployed at 09:21. Both TVs kept their state, revs and School run, and their 07:45 wake alarm.
 - **TVs:** v0.5.0 (versionCode 6) on both, 101 JVM tests. Smoke test on the front room TV: a 2-minute "Last 25% only" timer showed nothing at 20 s and the box at 0:20 left. The plain lock was put back afterwards.
 

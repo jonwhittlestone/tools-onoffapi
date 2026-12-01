@@ -2973,7 +2973,7 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
 | 86 | tv app | 🔴 | test: move COUNT-US-DOWN's cue tests over (`Cues`, `VoicePicker` tiers, late cues after zero) | `23d24d6` (tv) | ✅ |
 | 87 | tv app | 🟢 | feat: the cue scheduler and voice picker, plus the generic clips and soundscape as assets | `dc5b292` (tv) | ✅ |
 | 88 | tv app | — | feat(ui): countdown lock overlay (ring, minutes, purpose, until, time's up), audio playback, wake at a block's start; v0.4.0 | `6a172aa` (tv), PR #4 `a4bc125` | ✅ |
-| 89 | both TVs | — | install; test with a block two minutes ahead; then, with Jon's OK, enable School run and turn off COUNT-US-DOWN's 07:45 schedule (the app stays installed for now) | front room 06:23 | 🟡 living room, sound, cut-over |
+| 89 | both TVs | — | install; test with a block two minutes ahead; then, with Jon's OK, enable School run and turn off COUNT-US-DOWN's 07:45 schedule (the app stays installed for now) | front room 06:23; living room, sound test and cut-over 09:0x–09:1x | ✅ |
 
 ### Commit 83: dashboard and deploy (2026-12-01)
 
@@ -2992,3 +2992,47 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
   - COUNT-US-DOWN's School run preset set to "Starts by itself: Off" on both TVs. Neither TV had ever saved a preset (both ran on the seeds), and the lock covered the app's editor. So the app was force-stopped, which cleared its 07:40 warning and 07:45 start alarms, and `shared_prefs/presets.xml` was written via `run-as` with the three seeds, School run without a schedule: what the editor saves for "Off". The app now says "Nothing scheduled". Manual presets still work.
   - To undo: tick off School run on the dashboard, and delete `presets.xml` (`adb shell run-as uk.howapped.countusdown rm shared_prefs/presets.xml`), then open COUNT-US-DOWN once.
 - **To check:** the 2026-12-02 07:45 takeover on both TVs.
+
+## Feature 16 — Show the timer: whole time, or only the last 25% (planned 2026-12-01)
+
+> Jon, 2026-12-01: "there should be another numbered config parameter. After step 1 (time limit) and before the final step (lock vs countdown) a parameter to show full countdown in the overlay for the entire duration, or only show the overlay for the remaining 25%. The reason behind this is that I think the timer is inadvertently making my autistic son anxious and if there's an interruption he screams that I'm wasting his time."
+
+Mock-up approved before building (`f16-dashboard-quarter.png`, `f16-tv.png`): ① Time limit, **② Show the timer** [Whole time] [Last 25% only] with a line under it ("1h → nothing on the TV until 15 min left, then the box fades in"), ③ When time's up.
+
+### Decisions (Jon, 2026-12-01)
+
+1. **The wedge shows the true time left.** When the box appears at 25% left, the wedge is a quarter full, not a full wedge draining over the last quarter.
+2. **The threshold is fixed at start.** "Last 25%" of a 1 h timer means "appears at 15:00 left". A ＋15 min while it's showing can hide it again until it's back under 15:00.
+3. **The dashboard remembers the choice per TV** (browser storage), so "Last 25%" needn't be picked every time. Default: Whole time, today's behaviour.
+4. **Blocks are unaffected.** They have no countdown box before they lock.
+
+### Shape
+
+- **Request:** `POST /tv/start` takes an optional `"show_timer": "whole" | "last_quarter"` (400 for anything else). Missing means whole.
+- **State and poll reply:** the session keeps `show_from_secs`, the seconds left at which the TV starts showing the box (a quarter of the duration; 0 = whole time). It's sent while counting. ＋time keeps it; a fresh start, lock and unlock clear it.
+- **TV app (v0.5.0):** `Decide` returns `Hidden` while the countdown is above `show_from_secs`. Once shown, the box fades from faint to full across the visible part (from `show_from_secs` down to 5:00), so it appears faint, as in the mock-up; the wedge still uses the true total.
+
+```go
+// Set once at start: ＋time doesn't move it (decision 2).
+if show == "last_quarter" {
+	st.ShowFromSecs = int(d.Seconds()) / 4
+}
+```
+
+```kotlin
+// Decide: nothing on screen until the last quarter.
+if (last.showFromSecs > 0 && secs > last.showFromSecs) Screen.Hidden else Screen.Countdown(secs)
+```
+
+### Commit plan tracker
+
+Branches: `feature/16-show-timer` (onoffapi), `feature/v0.5-show-timer` (TV app).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 90 | onoffapi | 🔴 | test: start takes `show_timer`; `last_quarter` reports `show_from_secs` = a quarter while counting; ＋time keeps it; a fresh start and unlock clear it; anything else is 400 | | ⬜ |
+| 91 | onoffapi | 🟢 | feat: `show_timer` on sessions | | ⬜ |
+| 92 | onoffapi | — | feat(ui): ② Show the timer (remembered per TV), ③ When time's up; deploy, back up `tv-state.json` first | | ⬜ |
+| 93 | tv app | 🔴 | test: parse `show_from_secs`; hidden above it, the box at or below it, offline too; the fade runs across the visible part | | ⬜ |
+| 94 | tv app | 🟢 | feat: hide the box until the last quarter; v0.5.0 | | ⬜ |
+| 95 | both TVs | — | install v0.5.0; check with a short "Last 25%" timer | | ⬜ |

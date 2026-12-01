@@ -3030,9 +3030,18 @@ Branches: `feature/16-show-timer` (onoffapi), `feature/v0.5-show-timer` (TV app)
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 90 | onoffapi | 🔴 | test: start takes `show_timer`; `last_quarter` reports `show_from_secs` = a quarter while counting; ＋time keeps it; a fresh start and unlock clear it; anything else is 400 | | ⬜ |
-| 91 | onoffapi | 🟢 | feat: `show_timer` on sessions | | ⬜ |
-| 92 | onoffapi | — | feat(ui): ② Show the timer (remembered per TV), ③ When time's up; deploy, back up `tv-state.json` first | | ⬜ |
-| 93 | tv app | 🔴 | test: parse `show_from_secs`; hidden above it, the box at or below it, offline too; the fade runs across the visible part | | ⬜ |
-| 94 | tv app | 🟢 | feat: hide the box until the last quarter; v0.5.0 | | ⬜ |
-| 95 | both TVs | — | install v0.5.0; check with a short "Last 25%" timer | | ⬜ |
+| 90 | onoffapi | 🔴 | test: start takes `show_timer`; `last_quarter` reports `show_from_secs` = a quarter while counting; ＋time keeps it; a fresh start and unlock clear it; anything else is 400 | `39f8d77` | ✅ |
+| 91 | onoffapi | 🟢 | feat: `show_timer` on sessions | `bb217db` | ✅ |
+| 92 | onoffapi | — | feat(ui): ② Show the timer (remembered per TV), ③ When time's up; deploy, back up `tv-state.json` first | `12d62de`, deployed 09:21 | ✅ |
+| 93 | tv app | 🔴 | test: parse `show_from_secs`; hidden above it, the box at or below it, offline too; the fade runs across the visible part | `84360e7` (tv) | ✅ |
+| 94 | tv app | 🟢 | feat: hide the box until the last quarter; v0.5.0 | `3e145da` (tv) | ✅ |
+| 95 | both TVs | — | install v0.5.0; check with a short "Last 25%" timer | 09:20, smoke test 09:24 | ✅ |
+
+### Commits 92–95: built, deployed and installed (2026-12-01)
+
+- **Mock-up first** (the new rule): Jon approved the mock-up and the four decisions ("All as proposed").
+- **Local check:** headless Chromium at 400 px, light and dark. Steps read ① ② ③. The hint follows the limit ("1h → nothing on the TV until 15 min left…", "until" times too). ▶️ Save and Start sent `"show_timer":"last_quarter"` and the server answered `show_from_secs: 900`. The choice survived a reload; Whole time sends `"whole"`. No page errors. The hint's "15m" became "15 min" to match the mock-up.
+- **A slip:** commit 91 was first made with a failing test, because `go test | tail` hid the exit code. The fix (the TV's poll reply is built separately in `getTV` and needed `show_from_secs` too) was folded into it before pushing.
+- **Deploy:** `tv-state.json.bak-20261201-092107`, then deployed at 09:21. Both TVs kept their state, revs and School run, and their 07:45 wake alarm.
+- **TVs:** v0.5.0 (versionCode 6) on both, 101 JVM tests. Smoke test on the front room TV: a 2-minute "Last 25% only" timer showed nothing at 20 s and the box at 0:20 left. The plain lock was put back afterwards.
+

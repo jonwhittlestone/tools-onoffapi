@@ -2961,13 +2961,13 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
 | 76 | countusdown | — | generic phrases in `phrases.yaml`, re-render, `audio-verify` with Whisper | | |
-| 77 | onoffapi | 🔴 | test: `tvLockScreen.validate` — default, countdown needs a purpose (1–60 chars) and 10/30/60 minutes; missing means default | | |
-| 78 | onoffapi | 🟢 | feat: `tvLockScreen` | | |
-| 79 | onoffapi | 🔴 | test: start / start-until take `lock_screen`; a run-out session reports it with `lock_started_at` = its end; a block carries its own and reports its window start; blocks without one read as default | | |
-| 80 | onoffapi | 🟢 | feat: lock screens on sessions and blocks | | |
-| 81 | onoffapi | 🔴 | test: "School run" seeded once on both TVs — 07:45–08:15, Mon–Fri, countdown 30 min, audio on, disabled | | |
-| 82 | onoffapi | 🟢 | feat: seed the School run block | | |
-| 83 | onoffapi | — | feat(ui): ① Time limit / ② When time's up, ▶️ Save and Start, previews in a new tab, ② on each block row; deploy, back up `tv-state.json` first | | |
+| 77 | onoffapi | 🔴 | test: `tvLockScreen.validate` — default, countdown needs a purpose (1–60 chars) and 10/30/60 minutes; missing means default | `7e117a8` | ✅ |
+| 78 | onoffapi | 🟢 | feat: `tvLockScreen` | `6ab5cd3` | ✅ |
+| 79 | onoffapi | 🔴 | test: start / start-until take `lock_screen`; a run-out session reports it with `lock_started_at` = its end; a block carries its own and reports its window start; blocks without one read as default | `b449e4c` | ✅ |
+| 80 | onoffapi | 🟢 | feat: lock screens on sessions and blocks | `beccbbb` | ✅ |
+| 81 | onoffapi | 🔴 | test: "School run" seeded once on both TVs — 07:45–08:15, Mon–Fri, countdown 30 min, audio on, disabled | `f214b03` | ✅ |
+| 82 | onoffapi | 🟢 | feat: seed the School run block | `64357be` | ✅ |
+| 83 | onoffapi | — | feat(ui): ① Time limit / ② When time's up, ▶️ Save and Start, previews in a new tab, ② on each block row; deploy, back up `tv-state.json` first | `e49dc85`, deployed 06:02 | ✅ |
 | 84 | tv app | 🔴 | test: parse `lock_screen` + `lock_started_at`; `CountdownLock` counts down from the lock's start, 0 = time's up and still locked; offline from the cached session end or block start; parent code still dismisses | | |
 | 85 | tv app | 🟢 | feat: `Screen.CountdownLock` in `Decide` | | |
 | 86 | tv app | 🔴 | test: move COUNT-US-DOWN's cue tests over (`Cues`, `VoicePicker` tiers, late cues after zero) | | |
@@ -2975,54 +2975,9 @@ Branches: `feature/generic-voices` (COUNT-US-DOWN), `feature/tv-lock-screens` (o
 | 88 | tv app | — | feat(ui): countdown lock overlay (ring, minutes, purpose, until, time's up), audio playback, wake at a block's start; v0.4.0 | | |
 | 89 | both TVs | — | install; test with a block two minutes ahead; then, with Jon's OK, enable School run and turn off COUNT-US-DOWN's 07:45 schedule (the app stays installed for now) | | |
 
+### Commit 83: dashboard and deploy (2026-12-01)
 
-### Nginx reverse proxy config (matches kaizen pattern)
-
-On doylestonex, the nginx config proxies `/onoffapi/` to the container on port 8082:
-
-```nginx
-location /onoffapi/ {
-    proxy_pass http://localhost:8082/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-}
-```
-
-### Container port allocation
-
-| Project | Internal port | Host port |
-|---------|--------------|-----------|
-| kaizen | 3001 | 3001 |
-| onoffapi | 8080 | 8082 |
-
-
-## FAQ
-
-### 1. If i wanted to store machine details in a database, like a sqllite db, could this be compiled so that even the sqlite binary is included in the program binary?
-
-Yes. The standard approach is to use [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), a pure-Go port of SQLite that requires **no CGo and no external shared library**. Because it is plain Go, `go build` produces a single self-contained binary with SQLite baked in — no separate `.so` or `.dll` needed on the target machine.
-
-```bash
-go get modernc.org/sqlite
-```
-
-```go
-import (
-    "database/sql"
-    _ "modernc.org/sqlite"
-)
-
-db, err := sql.Open("sqlite", "./machines.db")
-```
-
-The alternative, [`github.com/mattn/go-sqlite3`](https://github.com/mattn/go-sqlite3), also embeds SQLite but relies on CGo, which complicates cross-compilation (you need a C toolchain for the target platform). Stick with `modernc.org/sqlite` if you want a simple `GOOS=linux GOARCH=amd64 go build` workflow.
-
----
-
-## References
-
-- doylestone02 SSH/WoL docs: `jw-mind/home/networking/doylestone02/main.md`
-- doylestonex infra: https://github.com/jonwhittlestone/infra-wwwpi
-- kaizen deploy pattern: `/home/jon/code/www/tools-kaizen/`
-- Go tour (start here): https://go.dev/tour/
-- Go standard library net/http: https://pkg.go.dev/net/http
+- **Local check:** headless Chromium at 400 px against a local build. ② Countdown showed its fields. ▶️ Save and Start sent `{"duration":"20m","lock_screen":{"kind":"countdown","purpose":"Bath time","minutes":10,"audio":true}}`, the server reported it, and the steps folded behind ✎ New timer. The preview opened in a new tab. Ticking Enabled on School run and pressing Save kept its countdown lock screen. No page errors.
+- **Two fixes found by that check:** `display: flex` on the new sections beat the `hidden` attribute, so `.tv-panel [hidden]` now forces `display: none`. ✎ New timer read the state before it was recorded. Also, a block row had two fields called "Purpose", so the countdown's is now "Purpose (shown on the TV)".
+- **Not done:** the plan's sticky Cancel · Save row became a normal row at the end of the steps. Sticky inside a card on a phone covered the fields below it.
+- **Deploy:** `tv-state.json.bak-20261201-060159`, then deployed at 06:02. Both TVs online, revs unchanged (24, 29), existing blocks kept, and School run added disabled with its 30-minute countdown.

@@ -723,18 +723,31 @@
                     <span class="st-label" id="tv-label-${id}">checking</span>
                 </div>
                 <ul class="tv-notes" id="tv-notes-${id}"></ul>
-                <div class="tv-grid">
-                    <div class="tv-chips">
-                        ${['30m', '1h'].map(d => `<button class="tv-chip" onclick="document.getElementById('tv-duration-${id}').value='${d}'">${d}</button>`).join('')}
+                ${/* Feature 15: set up a session in two steps, then ▶️ Save and Start. While a timer
+                     runs the steps fold away behind "New timer"; ＋15 and Stop/Unlock stay instant. */ ''}
+                <div class="tv-setup" id="tv-setup-${id}">
+                    <h4 class="tv-step">① Time limit</h4>
+                    <div class="tv-grid">
+                        <div class="tv-chips">
+                            ${['30m', '1h'].map(d => `<button class="tv-chip" onclick="tvPickDuration('${id}', '${d}')">${d}</button>`).join('')}
+                        </div>
+                        <input class="tv-field" type="text" id="tv-duration-${id}" value="1h" aria-label="Duration, e.g. 1h30m"
+                               oninput="document.getElementById('tv-until-${id}').value=''; tvUntilPreview('${id}')">
+                        ${/* Absolute end time, 24-hour (plain text, so not the phone's 12h format). Wins when filled. */ ''}
+                        <input class="tv-field" type="text" id="tv-until-${id}" inputmode="numeric" maxlength="5"
+                               placeholder="or until 08:30" aria-label="Until (24-hour)" autocomplete="off"
+                               oninput="tvUntilPreview('${id}')">
+                        <span class="tv-hint" id="tv-until-preview-${id}"></span>
                     </div>
-                    <input class="tv-field" type="text" id="tv-duration-${id}" value="1h" aria-label="Duration, e.g. 1h30m">
-                    <button class="tv-btn" onclick="tvAction('${id}', 'start', true)">▶ Start</button>
-                    ${/* Absolute end time, 24-hour (plain text, so not the phone's 12h format). */ ''}
-                    <input class="tv-field" type="text" id="tv-until-${id}" inputmode="numeric" maxlength="5"
-                           placeholder="Until 08:30" aria-label="Until (24-hour)" autocomplete="off"
-                           oninput="tvUntilPreview('${id}')">
-                    <button class="tv-btn" onclick="tvStartUntil('${id}')">▶ Start until</button>
-                    <span class="tv-hint" id="tv-until-preview-${id}"></span>
+                    <h4 class="tv-step">② When time's up</h4>
+                    ${tvLockFields(id, 'session', null)}
+                    <div class="tv-grid tv-footer">
+                        <button class="tv-btn" onclick="tvCancelSetup('${id}')">Cancel</button>
+                        <button class="tv-btn tv-primary" onclick="tvSaveAndStart('${id}')">▶️ Save and Start</button>
+                    </div>
+                </div>
+                <div class="tv-grid">
+                    <button class="tv-btn tv-wide" id="tv-new-${id}" onclick="tvShowSetup('${id}', true)" hidden>✎ New timer</button>
                     <button class="tv-btn" onclick="tvAction('${id}', 'add', '15m')">＋15 min</button>
                     ${/* One button, label by state; both are /tv/unlock. No LOCK NOW: a 1s timer locks. */ ''}
                     <button class="tv-btn" id="tv-stop-${id}" onclick="tvAction('${id}', 'unlock')" disabled>■ Stop timer</button>
@@ -761,11 +774,15 @@
             if (s.state === 'counting') {
                 p.remaining = s.remaining_secs;
                 count.textContent = fmtSecs(p.remaining);
-                label.textContent = 'screen time remaining';
+                label.textContent = 'screen time remaining' + tvThen(s.lock_screen);
             } else if (s.reason === 'block') {
                 p.remaining = null;
                 count.textContent = blockIcon(s.purpose) + ' ' + s.purpose;
-                label.textContent = `until ${hhmm(s.block_ends)}${day(s.block_ends)}`;
+                label.textContent = `until ${hhmm(s.block_ends)}${day(s.block_ends)}` + tvShowing(s);
+            } else if (s.state === 'locked' && s.lock_screen && s.lock_screen.kind === 'countdown') {
+                p.remaining = null;
+                count.textContent = '⏳ ' + s.lock_screen.purpose;
+                label.textContent = tvShowing(s).replace(/^ · /, '');
             } else {
                 p.remaining = null;
                 count.textContent = s.state === 'locked' ? '🔒 Locked' : 'No limit';
@@ -775,6 +792,11 @@
             const stop = document.getElementById('tv-stop-' + id);
             stop.textContent = s.state === 'counting' ? '■ Stop timer' : '🔓 Unlock';
             stop.disabled = s.state === 'idle';
+            // The steps fold away while a timer runs (until "New timer" is pressed).
+            if (p.lastState !== s.state) {
+                p.lastState = s.state;
+                tvShowSetup(id, s.state !== 'counting');
+            }
             // Short notes, one per line.
             const notes = [];
             if (s.code_unlocked_at) notes.push(`🔓 Unlocked with the code on the TV · ${hhmm(s.code_unlocked_at)}`);
@@ -841,16 +863,6 @@
                 secs == null ? (text.trim() ? '24-hour, e.g. 08:30' : '') : `→ ${fmtDur(secs)}`;
         }
 
-        function tvStartUntil(id) {
-            const text = document.getElementById('tv-until-' + id).value;
-            const secs = tvUntilSecs(text);
-            if (secs == null) {
-                document.getElementById('tv-status-' + id).textContent = 'Enter a 24-hour time, e.g. 08:30';
-                return;
-            }
-            tvAction(id, 'start', secs + 's');
-        }
-
         // --- Scheduled blocks (Feature 11) ---
         // Days are time.Weekday numbers (0 = Sunday), shown Monday first.
         const BLOCK_DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
@@ -871,6 +883,7 @@
                         ${BLOCK_DAYS.map(([n, name]) => `<label class="tv-day"><input type="checkbox" data-day="${n}" ${days.includes(n) ? 'checked' : ''}> ${name}</label>`).join('')}
                     </div>
                     <label class="tv-check tv-wide"><input type="checkbox" data-f="enabled" ${b.enabled ? 'checked' : ''}> Enabled</label>
+                    <div class="tv-wide"><h4 class="tv-step">When it starts</h4>${tvLockFields(id, key, b.lock_screen)}</div>
                     <button class="tv-btn" onclick="tvSaveBlock('${id}', '${key}')">Save</button>
                     <button class="tv-btn unlock-btn" onclick="tvDeleteBlock('${id}', '${key}')">Delete</button>
                 </div>
@@ -889,6 +902,7 @@
                 end: f('end').value,
                 days: [...row.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => Number(c.dataset.day)),
                 enabled: f('enabled').checked,
+                lock_screen: tvLockFromEl(row.querySelector('.tv-lock')),
             };
         }
 
@@ -929,15 +943,144 @@
             tvBlockRequest(id, 'DELETE', '/' + encodeURIComponent(bid), null, `Deleted ${purpose}`);
         }
 
+        // --- Lock screens (Feature 15): default, or a COUNT-US-DOWN style countdown ---
+        const LOCK_MINUTES = [10, 30, 60];
+
+        // The "When time's up" fields. key makes the radio names unique per card/row.
+        function tvLockFields(id, key, ls) {
+            ls = ls || { kind: 'default' };
+            const cd = ls.kind === 'countdown';
+            const mins = cd ? ls.minutes : 30;
+            const name = `tv-lock-${id}-${key}`;
+            return `
+            <div class="tv-lock" data-name="${name}">
+                <div class="tv-seg" role="radiogroup" aria-label="Lock screen">
+                    <label><input type="radio" name="${name}-kind" value="default" ${cd ? '' : 'checked'} onchange="tvLockKind(this)"><span>🔒 Lock</span></label>
+                    <label><input type="radio" name="${name}-kind" value="countdown" ${cd ? 'checked' : ''} onchange="tvLockKind(this)"><span>⏳ Countdown</span></label>
+                </div>
+                <div class="tv-countdown-fields" ${cd ? '' : 'hidden'}>
+                    <label class="tv-label">Purpose (shown on the TV)<input class="tv-field" type="text" data-l="purpose" maxlength="60"
+                        value="${esc(cd ? ls.purpose : '')}" placeholder="e.g. Let's leave for school"></label>
+                    <div class="tv-seg" role="radiogroup" aria-label="Countdown length">
+                        ${LOCK_MINUTES.map(m => `<label><input type="radio" name="${name}-mins" value="${m}" ${m === mins ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
+                    </div>
+                    <label class="tv-check"><input type="checkbox" data-l="audio" ${cd && ls.audio ? 'checked' : ''}> 🔊 Audio (voice and soundscape)</label>
+                </div>
+                <a href="#" class="tv-preview" onclick="tvPreview(this); return false;">Preview on the TV ↗</a>
+            </div>`;
+        }
+
+        function tvLockKind(radio) {
+            const box = radio.closest('.tv-lock');
+            box.querySelector('.tv-countdown-fields').hidden = radio.value !== 'countdown';
+        }
+
+        function tvLockFromEl(box) {
+            const name = box.dataset.name;
+            const kind = box.querySelector(`input[name="${name}-kind"]:checked`).value;
+            if (kind !== 'countdown') return { kind: 'default' };
+            return {
+                kind,
+                purpose: box.querySelector('[data-l="purpose"]').value.trim(),
+                minutes: Number(box.querySelector(`input[name="${name}-mins"]:checked`).value),
+                audio: box.querySelector('[data-l="audio"]').checked,
+            };
+        }
+
+        // " · then ⏳ Bath time, 10 min" under a running countdown.
+        function tvThen(ls) {
+            return ls && ls.kind === 'countdown' ? ` · then ⏳ ${ls.purpose}, ${ls.minutes} min` : '';
+        }
+
+        // What a countdown lock is showing now: " · ⏳ 12 min to go" or " · time's up".
+        function tvShowing(s) {
+            const ls = s.lock_screen;
+            if (!ls || ls.kind !== 'countdown' || !s.lock_started_at) return '';
+            const left = ls.minutes * 60 - (Date.now() - new Date(s.lock_started_at)) / 1000;
+            return left > 0 ? ` · ⏳ ${Math.ceil(left / 60)} min to go` : " · time's up";
+        }
+
+        function tvShowSetup(id, show) {
+            document.getElementById('tv-setup-' + id).hidden = !show;
+            const counting = tvPolls[id] && tvPolls[id].lastState === 'counting';
+            document.getElementById('tv-new-' + id).hidden = show || !counting;
+        }
+
+        function tvPickDuration(id, d) {
+            document.getElementById('tv-duration-' + id).value = d;
+            document.getElementById('tv-until-' + id).value = '';
+            tvUntilPreview(id);
+        }
+
+        // Cancel puts the steps back to their defaults, and folds them away again mid-timer.
+        function tvCancelSetup(id) {
+            const setup = document.getElementById('tv-setup-' + id);
+            const box = setup.querySelector('.tv-lock');
+            box.outerHTML = tvLockFields(id, 'session', null);
+            tvPickDuration(id, '1h');
+            document.getElementById('tv-status-' + id).textContent = '';
+            if (tvPolls[id] && tvPolls[id].lastState === 'counting') tvShowSetup(id, false);
+        }
+
+        async function tvSaveAndStart(id) {
+            const status = document.getElementById('tv-status-' + id);
+            const until = document.getElementById('tv-until-' + id).value;
+            let duration = document.getElementById('tv-duration-' + id).value.trim();
+            if (until.trim()) {
+                const secs = tvUntilSecs(until);
+                if (secs == null) { status.textContent = 'Enter a 24-hour time, e.g. 08:30'; return; }
+                duration = secs + 's';
+            }
+            if (!duration) { status.textContent = 'Enter a duration first'; return; }
+            const ls = tvLockFromEl(document.getElementById('tv-setup-' + id).querySelector('.tv-lock'));
+            if (ls.kind === 'countdown' && !ls.purpose) { status.textContent = 'Give the countdown a purpose, e.g. Bath time'; return; }
+            tvAction(id, 'start', duration, ls);
+        }
+
+        // Preview: a picture of the TV screen, drawn here and opened in a new tab.
+        function tvPreview(link) {
+            const ls = tvLockFromEl(link.closest('.tv-lock'));
+            const until = new Date(Date.now() + (ls.minutes || 0) * 60000)
+                .toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            const svg = tvLockSVG(ls, until);
+            const w = window.open('', '_blank');
+            if (!w) return;
+            w.document.write(`<!doctype html><title>TV preview</title><style>html,body{margin:0;background:#000;height:100%}
+                svg{display:block;width:100%;height:100%}</style>${svg}`);
+            w.document.close();
+        }
+
+        // The TV's lock screens at 1920×1080, the same layout the app draws.
+        function tvLockSVG(ls, until) {
+            const t = (x, y, size, weight, fill, text) =>
+                `<text x="${x}" y="${y}" font-family="Roboto, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(text)}</text>`;
+            let body;
+            if (ls.kind !== 'countdown') {
+                body = t(960, 540, 96, 700, '#fff', 'Screen time is up') +
+                       t(960, 610, 40, 400, '#ccc', 'A parent can add more time from the dashboard');
+            } else {
+                const r = 420, c = 2 * Math.PI * r, left = 0.97; // just started
+                body = `<circle cx="960" cy="540" r="${r}" fill="none" stroke="#222" stroke-width="22"/>
+                    <circle cx="960" cy="540" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="22" stroke-linecap="round"
+                        stroke-dasharray="${c * left} ${c}" transform="rotate(-90 960 540)"/>` +
+                    t(960, 330, 48, 500, '#ddd', ls.purpose || 'Purpose') +
+                    t(960, 600, 300, 200, '#fff', String(ls.minutes)) +
+                    t(960, 680, 60, 300, '#bbb', 'minutes') +
+                    t(960, 800, 52, 300, '#999', `until ${until}`) +
+                    (ls.audio ? t(1780, 1030, 36, 400, '#666', '🔊') : '');
+            }
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#000"/>${body}</svg>`;
+        }
+
         // action: start | add | lock | unlock. duration: true = read the input, a string = fixed (＋15m).
-        async function tvAction(id, action, duration) {
+        async function tvAction(id, action, duration, lockScreen) {
             const status = document.getElementById('tv-status-' + id);
             const opts = { method: 'POST', headers: { 'X-API-Key': apiKey } };
             if (duration) {
                 const d = duration === true ? document.getElementById('tv-duration-' + id).value.trim() : duration;
                 if (!d) { status.textContent = 'Enter a duration first'; return; }
                 opts.headers['Content-Type'] = 'application/json';
-                opts.body = JSON.stringify({ duration: d });
+                opts.body = JSON.stringify(lockScreen ? { duration: d, lock_screen: lockScreen } : { duration: d });
             }
             status.textContent = '…';
             try {

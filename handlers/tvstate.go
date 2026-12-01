@@ -80,7 +80,7 @@ type tvState struct {
 	LockScreen      *tvLockScreen `json:"lock_screen,omitempty"`      // the session's lock screen (Feature 15); nil = default
 	LockedAt        *time.Time    `json:"locked_at,omitempty"`        // when the session's lock began
 	ShowFromSecs    int           `json:"show_from_secs,omitempty"`   // Feature 16: the TV shows its box from this many seconds left; 0 = all along
-	ActedAt         *time.Time    `json:"acted_at,omitempty"`         // the last parent action: it replaces a lead-in running then (Feature 17)
+	LeadSkippedAt   *time.Time    `json:"lead_skipped_at,omitempty"`  // a parent acted while a lead-in was showing: it's replaced (Feature 17)
 }
 
 // tvView is what a poll returns: the state settled for "now".
@@ -149,8 +149,8 @@ func (st tvState) view(now time.Time) tvView {
 
 // leadIn is the block being counted down to now (Feature 17), with when its
 // lead-in began — the latest end that day of another enabled block's window,
-// before it starts, else midnight — and when it starts. A parent action since
-// the lead-in began replaces it. The soonest block wins if two overlap.
+// before it starts, else midnight — and when it starts. A parent action while
+// it was showing replaces it. The soonest block wins if two overlap.
 func (st tvState) leadIn(now time.Time) (tvBlock, time.Time, time.Time, bool) {
 	t := now.In(tvLocation)
 	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, tvLocation)
@@ -179,7 +179,7 @@ func (st tvState) leadIn(now time.Time) (tvBlock, time.Time, time.Time, bool) {
 		if now.Before(from) {
 			continue
 		}
-		if st.ActedAt != nil && !st.ActedAt.Before(from) && st.ActedAt.Before(start) {
+		if st.LeadSkippedAt != nil && !st.LeadSkippedAt.Before(from) && st.LeadSkippedAt.Before(start) {
 			continue
 		}
 		if !ok || start.Before(foundStart) {
@@ -296,10 +296,12 @@ func newTVStore(path string) *tvStore {
 // morning unlock, or a countdown allowed in the evening). Caller holds mu.
 func (s *tvStore) change(id string, now time.Time, f func(st *tvState)) {
 	st := s.settle(id, now)
+	if _, _, _, showing := st.leadIn(now); showing && (st.State == "idle" || st.State == "") {
+		skipped := now
+		st.LeadSkippedAt = &skipped // a timer, ＋time or Stop replaces the lead-in that's showing
+	}
 	f(&st)
 	st.Rev++
-	acted := now
-	st.ActedAt = &acted
 	if until, ok := st.activeEnds(now); ok && st.State != "locked" {
 		from := now
 		st.OverrideFrom, st.OverrideUntil = &from, &until

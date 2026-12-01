@@ -144,3 +144,16 @@ func TestLead_BlockKeepsItAndRejectsAnythingElse(t *testing.T) {
 		t.Errorf("lead soon: want 400, got %d", w.Code)
 	}
 }
+
+// Overnight the TV is usually still locked from the evening. Unlocking it in
+// the morning, before or during the lead-in, lets the lead-in run: only an
+// action while the lead-in is showing replaces it.
+func TestLead_UnlockingALockedTVDoesntCancelIt(t *testing.T) {
+	mux, clock := leadTV(t, "last_quarter", true)
+	tvDo(t, mux, "POST", "/machines/front-room-tv/tv/lock", "", nil)
+	*clock = london(2026, 12, 1, 6, 30)
+	tvDo(t, mux, "POST", "/machines/front-room-tv/tv/unlock", "", nil)
+	if st := tvStateAt(t, mux, clock, london(2026, 12, 1, 7, 0)); st["state"] != "counting" || st["reason"] != "lead" {
+		t.Errorf("unlocked at 06:30, 07:00: want the lead-in, got %v %v", st["state"], st["reason"])
+	}
+}

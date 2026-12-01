@@ -66,18 +66,19 @@ func (b tvBedtime) validate() error {
 // as locked, unless a parent acted while that window was already running
 // (OverrideFrom falls inside it; OverrideUntil = the latest end of those windows).
 type tvState struct {
-	State          string        `json:"state"`
-	EndsAt         *time.Time    `json:"ends_at,omitempty"`    // only while counting
-	TotalSecs      int           `json:"total_secs,omitempty"` // the countdown's full length (START + any ＋time)
-	Rev            int64         `json:"rev"`                  // bumped by every change; the TV keys code dismissals on it
-	Blocks         []tvBlock     `json:"blocks,omitempty"`
-	BlocksSeeded   bool          `json:"blocks_seeded,omitempty"` // seeding (and bedtime migration) happens once
-	Bedtime        *tvBedtime    `json:"bedtime,omitempty"`       // legacy: read once, migrated to a block
-	OverrideFrom   *time.Time    `json:"override_from,omitempty"`
-	OverrideUntil  *time.Time    `json:"override_until,omitempty"`
-	CodeUnlockedAt *time.Time    `json:"code_unlocked_at,omitempty"` // last unlocked with the parent code on the TV
-	LockScreen     *tvLockScreen `json:"lock_screen,omitempty"`      // the session's lock screen (Feature 15); nil = default
-	LockedAt       *time.Time    `json:"locked_at,omitempty"`        // when the session's lock began
+	State           string        `json:"state"`
+	EndsAt          *time.Time    `json:"ends_at,omitempty"`    // only while counting
+	TotalSecs       int           `json:"total_secs,omitempty"` // the countdown's full length (START + any ＋time)
+	Rev             int64         `json:"rev"`                  // bumped by every change; the TV keys code dismissals on it
+	Blocks          []tvBlock     `json:"blocks,omitempty"`
+	BlocksSeeded    bool          `json:"blocks_seeded,omitempty"`     // seeding (and bedtime migration) happens once
+	SchoolRunSeeded bool          `json:"school_run_seeded,omitempty"` // Feature 15's School run block, also once
+	Bedtime         *tvBedtime    `json:"bedtime,omitempty"`           // legacy: read once, migrated to a block
+	OverrideFrom    *time.Time    `json:"override_from,omitempty"`
+	OverrideUntil   *time.Time    `json:"override_until,omitempty"`
+	CodeUnlockedAt  *time.Time    `json:"code_unlocked_at,omitempty"` // last unlocked with the parent code on the TV
+	LockScreen      *tvLockScreen `json:"lock_screen,omitempty"`      // the session's lock screen (Feature 15); nil = default
+	LockedAt        *time.Time    `json:"locked_at,omitempty"`        // when the session's lock began
 }
 
 // tvView is what a poll returns: the state settled for "now".
@@ -170,6 +171,24 @@ func (st tvState) activeEnds(now time.Time) (time.Time, bool) {
 // override becomes one that covers whatever is running now. Reports whether
 // anything changed.
 func (st *tvState) seed(now time.Time) bool {
+	changed := st.seedBlocks(now)
+	if !st.SchoolRunSeeded {
+		st.Blocks = append(st.Blocks, schoolRunBlock())
+		st.SchoolRunSeeded, changed = true, true
+	}
+	return changed
+}
+
+// schoolRunBlock is COUNT-US-DOWN's weekday 07:45 run as a block (Feature 15).
+// Seeded disabled: COUNT-US-DOWN keeps the school run until the cut-over.
+func schoolRunBlock() tvBlock {
+	return tvBlock{ID: "school-run", Purpose: "School run", Start: "07:45", End: "08:15",
+		Days:       []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday},
+		LockScreen: &tvLockScreen{Kind: "countdown", Purpose: "Let's leave for school", Minutes: 30, Audio: true}}
+}
+
+// seedBlocks is the Feature 11 seeding and bedtime migration.
+func (st *tvState) seedBlocks(now time.Time) bool {
 	if st.BlocksSeeded {
 		return false
 	}

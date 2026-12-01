@@ -40,6 +40,23 @@ func (ls tvLockScreen) validate() error {
 	return fmt.Errorf("countdown minutes must be 10, 30 or 60, not %d", ls.Minutes)
 }
 
+// lockScreenOrDefault is the normal form of ls, the default lock when nil.
+func lockScreenOrDefault(ls *tvLockScreen) *tvLockScreen {
+	n := tvLockScreen{}.normal()
+	if ls != nil {
+		n = ls.normal()
+	}
+	return &n
+}
+
+// orNil is ls as stored on a session: nil for the default lock.
+func (ls tvLockScreen) orNil() *tvLockScreen {
+	if ls.Kind != "countdown" {
+		return nil
+	}
+	return &ls
+}
+
 // normal is the stored form: an explicit kind, a trimmed purpose, and nothing
 // extra on a default lock.
 func (ls tvLockScreen) normal() tvLockScreen {

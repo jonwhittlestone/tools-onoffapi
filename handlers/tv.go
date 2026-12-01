@@ -111,6 +111,12 @@ func (h *MachineHandler) getTVState(w http.ResponseWriter, r *http.Request) {
 	if v.CodeUnlockedAt != nil {
 		resp["code_unlocked_at"] = v.CodeUnlockedAt.UTC().Format(time.RFC3339)
 	}
+	if v.LockScreen != nil {
+		resp["lock_screen"] = v.LockScreen
+	}
+	if v.LockStartedAt != nil {
+		resp["lock_started_at"] = v.LockStartedAt.UTC().Format(time.RFC3339)
+	}
 	// The parent code is the TV's secret: it goes to the TV (cached for
 	// offline use), never into dashboard reads.
 	if code := os.Getenv("TV_PARENT_CODE"); device && code != "" {
@@ -124,26 +130,42 @@ func (h *MachineHandler) getTVState(w http.ResponseWriter, r *http.Request) {
 }
 
 type tvDurationRequest struct {
-	Duration string `json:"duration"`
+	Duration   string        `json:"duration"`
+	LockScreen *tvLockScreen `json:"lock_screen,omitempty"` // start only
 }
 
 // tvDuration decodes {"duration": "30m"} into seconds, writing 400 on error.
 func tvDuration(w http.ResponseWriter, r *http.Request) (int, bool) {
+	secs, _, ok := tvDurationAndLock(w, r)
+	return secs, ok
+}
+
+// tvDurationAndLock also reads an optional "lock_screen" (Feature 15), writing
+// 400 if it's invalid.
+func tvDurationAndLock(w http.ResponseWriter, r *http.Request) (int, tvLockScreen, bool) {
 	var req tvDurationRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
-		return 0, false
+		return 0, tvLockScreen{}, false
+	}
+	var ls tvLockScreen
+	if req.LockScreen != nil {
+		if err := req.LockScreen.validate(); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid lock_screen: "+err.Error())
+			return 0, tvLockScreen{}, false
+		}
+		ls = req.LockScreen.normal()
 	}
 	if req.Duration == "" {
 		writeError(w, http.StatusBadRequest, "duration is required")
-		return 0, false
+		return 0, tvLockScreen{}, false
 	}
 	secs, err := parseDurationSecs(req.Duration)
 	if err != nil || secs <= 0 {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid duration %q", req.Duration))
-		return 0, false
+		return 0, tvLockScreen{}, false
 	}
-	return secs, true
+	return secs, ls, true
 }
 
 // startTV handles POST /machines/{id}/tv/start — begins (or replaces) a countdown.
@@ -152,13 +174,13 @@ func (h *MachineHandler) startTV(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	secs, ok := tvDuration(w, r)
+	secs, ls, ok := tvDurationAndLock(w, r)
 	if !ok {
 		return
 	}
 	now := h.now()
 	h.sessionLog.finish(m.ID, "", now) // a replaced countdown ends here
-	h.tvStore.start(m.ID, time.Duration(secs)*time.Second, now)
+	h.tvStore.startWith(m.ID, time.Duration(secs)*time.Second, ls, now)
 	h.sessionLog.start(m.ID, "", tvSessionAction, secs, now)
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
 }

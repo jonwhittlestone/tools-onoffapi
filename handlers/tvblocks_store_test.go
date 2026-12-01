@@ -43,8 +43,8 @@ func TestBlocks_SeededMiddayDisabled(t *testing.T) {
 	if got.State != "idle" {
 		t.Errorf("12:00 with only the seeded block: want idle, got %+v", got)
 	}
-	if len(got.Blocks) != 1 {
-		t.Fatalf("want one seeded block, got %+v", got.Blocks)
+	if len(got.Blocks) != 2 {
+		t.Fatalf("want two seeded blocks (Midday, School run), got %+v", got.Blocks)
 	}
 	b := got.Blocks[0]
 	if b.ID == "" || b.Purpose != "Midday" || b.Start != "11:00" || b.End != "14:00" || len(b.Days) != 7 || b.Enabled {
@@ -83,8 +83,60 @@ func TestBlocks_SeedOnlyOnce(t *testing.T) {
 	if err := s.deleteBlock(tv, mid.ID, t0); err != nil {
 		t.Fatalf("deleteBlock: %v", err)
 	}
-	if got := newTVStore(path).get(tv, t0); len(got.Blocks) != 0 {
-		t.Errorf("want no blocks after deleting Midday and restarting, got %+v", got.Blocks)
+	if got := newTVStore(path).get(tv, t0); len(got.Blocks) != 1 || blockByPurpose(got, "Midday") != nil {
+		t.Errorf("want only School run after deleting Midday and restarting, got %+v", got.Blocks)
+	}
+}
+
+// --- Feature 15: the School run block (COUNT-US-DOWN's 07:45, as a block) ---
+
+func TestBlocks_SchoolRunSeededDisabled(t *testing.T) {
+	got := newTVStore("").get(tv, london(2026, 11, 30, 7, 50)) // a Monday, inside its window
+	b := blockByPurpose(got, "School run")
+	if b == nil {
+		t.Fatalf("want a seeded School run block, got %+v", got.Blocks)
+	}
+	weekdays := []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday}
+	if b.ID == "" || b.Start != "07:45" || b.End != "08:15" || b.Enabled || len(b.Days) != 5 {
+		t.Errorf("want a disabled 07:45 → 08:15 block, got %+v", b)
+	}
+	for i, d := range weekdays {
+		if i < len(b.Days) && b.Days[i] != d {
+			t.Errorf("want Mon–Fri, got %v", b.Days)
+			break
+		}
+	}
+	want := tvLockScreen{Kind: "countdown", Purpose: "Let's leave for school", Minutes: 30, Audio: true}
+	if b.LockScreen == nil || *b.LockScreen != want {
+		t.Errorf("want the 30-minute school countdown, got %+v", b.LockScreen)
+	}
+	if got.State != "idle" {
+		t.Errorf("disabled: 07:50 Monday must not lock, got %+v", got)
+	}
+}
+
+// A TV seeded before Feature 15 gets School run once, alongside what it has.
+func TestBlocks_SchoolRunAddedToAnAlreadySeededTV(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tv-state.json")
+	live := `{"front-room-tv":{"state":"idle","rev":24,"blocks_seeded":true,"blocks":[` +
+		`{"id":"bedtime","purpose":"Bedtime","start":"18:30","end":"05:30","days":[0,1,2,3,4,5,6],"enabled":true},` +
+		`{"id":"midday","purpose":"Midday","start":"11:00","end":"14:00","days":[6,0],"enabled":true}]}}`
+	if err := os.WriteFile(path, []byte(live), 0644); err != nil {
+		t.Fatal(err)
+	}
+	got := newTVStore(path).get(tv, t0)
+	if len(got.Blocks) != 3 || blockByPurpose(got, "School run") == nil || blockByPurpose(got, "Bedtime") == nil {
+		t.Fatalf("want Bedtime, Midday and the new School run, got %+v", got.Blocks)
+	}
+	if got.Rev != 24 {
+		t.Errorf("seeding must not bump rev (it would undo a code dismissal on the TV), got %d", got.Rev)
+	}
+	sr := blockByPurpose(got, "School run")
+	if err := newTVStore(path).deleteBlock(tv, sr.ID, t0); err != nil {
+		t.Fatalf("deleteBlock: %v", err)
+	}
+	if again := newTVStore(path).get(tv, t0); blockByPurpose(again, "School run") != nil {
+		t.Errorf("a deleted School run must stay deleted after a restart, got %+v", again.Blocks)
 	}
 }
 

@@ -20,6 +20,8 @@ type tvBlock struct {
 	End     string         `json:"end"`   // "HH:MM"
 	Days    []time.Weekday `json:"days"`  // the days a window starts on (0 = Sunday)
 	Enabled bool           `json:"enabled"`
+	// LockScreen is what the TV shows during the block (Feature 15); nil = default.
+	LockScreen *tvLockScreen `json:"lock_screen,omitempty"`
 }
 
 func (b tvBlock) validate() error {
@@ -36,6 +38,9 @@ func (b tvBlock) validate() error {
 		if d < time.Sunday || d > time.Saturday {
 			return fmt.Errorf("day %d is not 0–6", d)
 		}
+	}
+	if b.LockScreen != nil {
+		return b.LockScreen.validate()
 	}
 	return nil
 }

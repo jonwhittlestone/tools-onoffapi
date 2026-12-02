@@ -1165,7 +1165,7 @@
                 const r = 420, c = 2 * Math.PI * r, left = 0.97; // just started
                 body = `<circle cx="960" cy="540" r="${r}" fill="none" stroke="#222" stroke-width="22"/>
                     <circle cx="960" cy="540" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="22" stroke-linecap="round"
-                        stroke-dasharray="${c * left} ${c}" transform="rotate(-90 960 540)"/>` +
+                        stroke-dasharray="${c * left} ${c}" transform="rotate(-90 960 540) translate(0 1080) scale(1 -1)"/>` + // drawn anticlockwise from 12: it drains clockwise, as on the TV
                     t(960, 330, 48, 500, '#ddd', ls.purpose || 'Purpose') +
                     t(960, 600, 300, 200, '#fff', String(ls.minutes)) +
                     t(960, 680, 60, 300, '#bbb', 'minutes') +

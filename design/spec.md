@@ -3092,3 +3092,49 @@ Branch: `feature/17-lead-in` (onoffapi only).
 - **A gap found before merging:** overnight the TVs stay locked from the evening until a parent acts. As first built, *any* parent action set `acted_at`, so pressing 🔓 Unlock in the morning would have cancelled that morning's lead-in. Fixed test-first (`d680662` → `0b1c3a0`): only an action taken while a lead-in is showing replaces it. Redeployed 10:23 (`tv-state.json.bak-20261201-102243`).
 - **Switched on:** School run on both TVs → Last 25% only. Tomorrow (2026-12-02), once the TV is unlocked in the morning, the box appears at 07:19 (living room) / 07:11 (front room) and School run's countdown follows at 07:45.
 
+
+## Feature 18 — Clockwise ring, British voices, 2-second polling (planned 2026-12-02)
+
+> Jon, 2026-12-01: "the countdown timer is counting down anti clockwise but should be clockwise. also, the voices should be from England, or Southern England rather than American". 2026-12-02, on polling: a button press on the dashboard should reach the TV sooner.
+
+### Decisions (Jon, 2026-12-02)
+
+1. **The countdown lock's ring drains clockwise,** like the corner wedge: the gap grows clockwise from 12 o'clock. The dashboard's "What the TV will show" picture matches.
+2. **Voices: Emma, George, Isabella and Fable** (Kokoro `bf_emma`, `bm_george`, `bf_isabella`, `bm_fable`), chosen from nine samples of one line. Chatterbox's default voice ("chatter", American) goes. Only Fable's clips are new; the other three are untouched.
+3. **The TV asks every 2 s instead of 5 s:** about 1 s on average from a press to the TV (worst 2 s), instead of 2.5 s (worst 5 s). Back-off while the server is unreachable stays capped at 30 s. Long-polling was considered and not chosen: a bigger change for a second's gain.
+
+### Shape
+
+```kotlin
+// CountdownLockView: a negative sweep draws anticlockwise from 12, so what's left
+// shrinks back towards 12 clockwise, the way a Time Timer's disc does.
+canvas.drawArc(oval, -90f, Ring.sweep(secsLeft, minutes), false, ring)
+```
+
+```yaml
+# COUNT-US-DOWN pipeline/voices.yaml: all four from Kokoro's British English pipeline.
+  - id: fable
+    engine: kokoro
+    voice: bm_fable
+```
+
+### Commit plan tracker
+
+Branches: `feature/british-voices` (COUNT-US-DOWN), `feature/v0.6-clockwise-voices-poll` (TV app), `feature/18-clockwise-british-2s` (onoffapi).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 100 | COUNT-US-DOWN | 🔴 | test: every voice is a British Kokoro voice | `e44f2dc` | ✅ |
+| 101 | COUNT-US-DOWN | 🟢 | feat: Fable replaces chatter; render Fable's clips, verify with Whisper | `9b61c9f` (PR #22 → `bf67470`) | ✅ |
+| 102 | TV app | 🔴 | test: the ring's sweep is negative (clockwise drain); polls every 2 s with back-off to 30 s; the bundled voices are emma, george, isabella, fable | `cb758d4` | ✅ |
+| 103 | TV app | 🟢 | feat: clockwise ring, 2 s polling, British voices; v0.6.0 | `843c615` (PR #6 → `83d3990`) | ✅ |
+| 104 | onoffapi | — | fix(ui): the preview's ring matches; deploy | `7f0b4bb`, deployed 09:17 | ✅ |
+| 105 | both TVs | — | install v0.6.0, sound test | installed 09:15–09:16; sound test not done (see below) | ⏸ |
+
+### Commits 100–105: built, installed and deployed (2026-12-02)
+
+- **Voices:** Fable's 42 clips rendered in under a minute (only Fable's; `--voice fable`). Whisper: 168/168 clips match their scripts.
+- **A bug found on the way:** the TV's back-off was `POLL_MS shl failures` with no cap. About 25 minutes without the server (51 failures at 30 s) overflowed it to a negative delay, and the TV would have polled non-stop. Now capped, with a test running to 500 failures.
+- **Dashboard:** the preview's ring is mirrored (`translate(0 1080) scale(1 -1)` after the rotate); checked at 75% left: the gap runs 12 → 3 o'clock. `tv-state.json.bak-20261202-091629` taken before deploying.
+- **Installed:** v0.6.0 (versionCode 7) on both TVs. One poll each failed with HTTP 502 at 09:19:3x, during the deploy's restart; none after.
+- **Sound test (09:21):** a 1-minute timer whose lock was a 10-minute "Sound test" countdown with audio, on both TVs. The front room TV was in use (BBC on screen, the lock dismissed with the parent code), so it was cancelled after 40 s, before it locked: the box went within 3 s of the cancel, which also shows the 2 s polling. The front room was left idle (unlocked), as it was in effect. The living room TV was in standby, so its plain lock was put back. The ring and voices are still to be seen and heard on a TV.

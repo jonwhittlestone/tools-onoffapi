@@ -10,18 +10,18 @@ import (
 var (
 	tvStatePath      = regexp.MustCompile(`^/machines/[^/]+/tv/state$`)
 	tvCodeUnlockPath = regexp.MustCompile(`^/machines/[^/]+/tv/code-unlock$`)
-	automationsPath  = regexp.MustCompile(`^/automations(/[^/]+/toggle)?$`)
+	automationsPath  = regexp.MustCompile(`^/automations(/[^/]+/(toggle|brightness))?$`)
 )
 
 // automationsDoor reports whether r is one of the two requests the scoped
-// automations token (the Kindle, Feature 19) may make: GET /automations or
-// POST /automations/{id}/toggle.
+// automations token (the Kindle, Features 19–20) may make: GET /automations,
+// POST /automations/{id}/toggle or POST /automations/{id}/brightness.
 func automationsDoor(r *http.Request) bool {
 	if !automationsPath.MatchString(r.URL.Path) {
 		return false
 	}
-	toggle := strings.HasSuffix(r.URL.Path, "/toggle")
-	return (r.Method == http.MethodGet && !toggle) || (r.Method == http.MethodPost && toggle)
+	action := strings.HasSuffix(r.URL.Path, "/toggle") || strings.HasSuffix(r.URL.Path, "/brightness")
+	return (r.Method == http.MethodGet && !action) || (r.Method == http.MethodPost && action)
 }
 
 // deviceDoor reports whether r is one of the two requests a TV's token may make.

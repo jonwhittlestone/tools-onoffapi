@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -22,11 +23,29 @@ type AutomationHandler struct {
 }
 
 // automationView is the JSON shape of one automation with its live state.
+// Lights are Dimmable; Brightness is their level in percent while on.
 type automationView struct {
 	models.Automation
-	Domain string `json:"domain"`
-	State  string `json:"state"`
+	Domain     string `json:"domain"`
+	State      string `json:"state"`
+	Dimmable   bool   `json:"dimmable,omitempty"`
+	Brightness int    `json:"brightness,omitempty"`
 }
+
+// newView builds the JSON for a, from HA's view of the entity (zero e: unknown).
+func newView(a models.Automation, e haEntity) automationView {
+	v := automationView{Automation: a, Domain: a.Domain(), State: e.State, Dimmable: a.Domain() == "light"}
+	if v.State == "" {
+		v.State = stateUnavailable
+	}
+	if v.Dimmable && v.State == "on" {
+		v.Brightness = pct255(e.Brightness)
+	}
+	return v
+}
+
+// pct255 turns HA's 0–255 brightness into a rounded percentage.
+func pct255(b int) int { return (b*100 + 127) / 255 }
 
 // stateUnavailable is what a card shows when HA can't be asked.
 const stateUnavailable = "unavailable"
@@ -45,10 +64,12 @@ func NewAutomationHandlerForHA(store *models.AutomationStore, haURL, haToken str
 	return NewAutomationHandler(store, newHAClient(haURL, haToken))
 }
 
-// RegisterRoutes mounts GET /automations and POST /automations/{id}/toggle.
+// RegisterRoutes mounts GET /automations, POST /automations/{id}/toggle and
+// POST /automations/{id}/brightness (lights only, Feature 20).
 func (h *AutomationHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /automations", h.list)
 	mux.HandleFunc("POST /automations/{id}/toggle", h.toggle)
+	mux.HandleFunc("POST /automations/{id}/brightness", h.brightness)
 }
 
 // list asks HA for every state in parallel; one slow or dead entity only
@@ -58,17 +79,17 @@ func (h *AutomationHandler) list(w http.ResponseWriter, r *http.Request) {
 	out := make([]automationView, len(all))
 	var wg sync.WaitGroup
 	for i, a := range all {
-		out[i] = automationView{Automation: a, Domain: a.Domain(), State: stateUnavailable}
+		out[i] = newView(a, haEntity{})
 		if h.ha == nil {
 			continue
 		}
 		wg.Add(1)
-		go func(i int) {
+		go func(i int, a models.Automation) {
 			defer wg.Done()
-			if st, err := h.ha.State(r.Context(), out[i].EntityID); err == nil {
-				out[i].State = st
+			if e, err := h.ha.Entity(r.Context(), a.EntityID); err == nil {
+				out[i] = newView(a, e)
 			}
-		}(i)
+		}(i, a)
 	}
 	wg.Wait()
 	writeJSON(w, http.StatusOK, out)
@@ -130,5 +151,65 @@ func (h *AutomationHandler) toggle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	after := h.settled(ctx, a.EntityID, state)
-	writeJSON(w, http.StatusOK, automationView{Automation: a, Domain: a.Domain(), State: after})
+	e := haEntity{State: after}
+	if a.Domain() == "light" && after == "on" {
+		if got, err := h.ha.Entity(ctx, a.EntityID); err == nil && got.State == "on" {
+			e = got
+		}
+	}
+	writeJSON(w, http.StatusOK, newView(a, e))
+}
+
+// brightness sets a light's level: {"percent": 1–100}. light.turn_on with
+// brightness_pct also turns it on. It waits, like toggle, for HA to report
+// the new level.
+func (h *AutomationHandler) brightness(w http.ResponseWriter, r *http.Request) {
+	a, ok := h.store.GetByID(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "automation not found")
+		return
+	}
+	var body struct {
+		Percent int `json:"percent"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Percent < 1 || body.Percent > 100 {
+		writeError(w, http.StatusBadRequest, "percent must be 1–100")
+		return
+	}
+	if a.Domain() != "light" {
+		writeError(w, http.StatusUnprocessableEntity, a.Name+" can't be dimmed")
+		return
+	}
+	if h.ha == nil {
+		writeError(w, http.StatusServiceUnavailable, "home assistant is not configured")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	data := map[string]any{"entity_id": a.EntityID, "brightness_pct": body.Percent}
+	if err := h.ha.CallData(ctx, "light", "turn_on", data); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "home assistant: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, newView(a, h.settledLevel(ctx, a.EntityID, body.Percent)))
+}
+
+// settledLevel re-reads a light until it's on at about pct (±1), or the
+// settle time runs out, and returns the latest reading.
+func (h *AutomationHandler) settledLevel(ctx context.Context, entityID string, pct int) haEntity {
+	deadline := time.Now().Add(h.settle)
+	for {
+		e, err := h.ha.Entity(ctx, entityID)
+		if err != nil {
+			e = haEntity{State: stateUnavailable}
+		}
+		if d := pct255(e.Brightness) - pct; (e.State == "on" && d >= -1 && d <= 1) || !time.Now().Before(deadline) {
+			return e
+		}
+		select {
+		case <-ctx.Done():
+			return e
+		case <-time.After(h.poll):
+		}
+	}
 }

@@ -147,4 +147,3 @@ func TestSetBrightness_AuthDoors(t *testing.T) {
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
-

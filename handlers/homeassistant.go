@@ -15,7 +15,17 @@ import (
 // It's an interface so the handlers can be tested with a fake.
 type haClient interface {
 	State(ctx context.Context, entityID string) (string, error)
+	// Entity is State plus the attributes onoffapi uses (a light's brightness).
+	Entity(ctx context.Context, entityID string) (haEntity, error)
 	Call(ctx context.Context, domain, service, entityID string) error
+	// CallData is Call with a full service body (e.g. brightness_pct).
+	CallData(ctx context.Context, domain, service string, data map[string]any) error
+}
+
+// haEntity is one entity's state; Brightness is HA's 0–255 (0 if none).
+type haEntity struct {
+	State      string
+	Brightness int
 }
 
 // httpHAClient talks to HA over the LAN with a long-lived access token.
@@ -38,19 +48,41 @@ func newHAClient(baseURL, token string) *httpHAClient {
 // State returns the entity's state string ("on", "off", "unavailable"…).
 // GET /api/states/{entity_id}
 func (c *httpHAClient) State(ctx context.Context, entityID string) (string, error) {
+	e, err := c.Entity(ctx, entityID)
+	return e.State, err
+}
+
+// Entity reads the state and brightness. GET /api/states/{entity_id}
+func (c *httpHAClient) Entity(ctx context.Context, entityID string) (haEntity, error) {
 	var body struct {
-		State string `json:"state"`
+		State      string `json:"state"`
+		Attributes struct {
+			Brightness *int `json:"brightness"` // null while a light is off
+		} `json:"attributes"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/api/states/"+url.PathEscape(entityID), nil, &body); err != nil {
-		return "", err
+		return haEntity{}, err
 	}
-	return body.State, nil
+	e := haEntity{State: body.State}
+	if body.Attributes.Brightness != nil {
+		e.Brightness = *body.Attributes.Brightness
+	}
+	return e, nil
 }
 
 // Call runs a service on one entity.
 // POST /api/services/{domain}/{service} with {"entity_id": …}
 func (c *httpHAClient) Call(ctx context.Context, domain, service, entityID string) error {
-	payload, _ := json.Marshal(map[string]string{"entity_id": entityID})
+	return c.CallData(ctx, domain, service, map[string]any{"entity_id": entityID})
+}
+
+// CallData runs a service with a full body.
+// POST /api/services/{domain}/{service}
+func (c *httpHAClient) CallData(ctx context.Context, domain, service string, data map[string]any) error {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
 	return c.do(ctx, http.MethodPost, "/api/services/"+url.PathEscape(domain)+"/"+url.PathEscape(service), payload, nil)
 }
 

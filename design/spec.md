@@ -3305,3 +3305,7 @@ if tok := r.Header.Get("X-Automations-Token"); tok != "" && automationsToken != 
   - Office Climate 1H start showed the script and the aircon on. Stop showed both off.
   - From the Kindle (grindon), simulated taps: ▦ opened the tiles, a Study Lamp tap turned it off and drew OFF, a second tap turned it on and drew the inverted ON tile, and Back closed the screen. HA's history confirms each change.
   - Someone else switched the lamp during the test (17:57:23 off, 18:01:02 off, 18:02:37 on), which is why an earlier "before" read was off. Everything was left as found: lamp on, aircon off, script idle.
+- **2026-12-18 18:2x, Living Room Bulb added (Jon: yes).** HA has the Tapo Smart Multicolor Bulb in the Living Room area as `light.smart_multicolor_bulb`, added by the **Matter** integration (colour modes `color_temp`, `hs`, `xy`). onoffapi only toggles it on and off.
+  - Red `5d7e27f` → green `dec4a9e`. `ToggleService` already handled `light`, so the change is one allowlist line and tests.
+  - Deployed. The live list shows `living-room-bulb=on`. With the scoped token it went off (0.17 s) and then on (1.09 s, waiting for the bulb to report), ending as found.
+  - The Kindle now has four tiles in a 2×2 grid (grindon `feat/switches-balanced-rows`).

@@ -246,6 +246,7 @@ flowchart LR
   HA --> P1[Study Lamp<br/>Matter plug]
   HA --> P2[Office Climate<br/>Zigbee plug]
   HA --> S1[Office Climate 1H<br/>script]
+  HA --> L1[Living Room Bulb<br/>Tapo, Matter]
 ```
 
 | Endpoint | Does |

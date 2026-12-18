@@ -189,3 +189,9 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .group-title { margin: 2rem 0 0; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
 .automation-entity { font-size: 0.8rem; color: var(--muted); font-family: ui-monospace, monospace; margin: 0; word-break: break-all; }
 .automation-btn.is-on { font-weight: 700; }
+
+/* Feature 20: brightness levels on a dimmable light's card */
+.brightness-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin: 0.75rem 0 0.25rem; }
+.brightness-row { display: flex; gap: 0.5rem; }
+.brightness-row button { flex: 1; margin: 0; padding: 0.75rem 0; font-size: 1.1rem; font-weight: 600; }
+.brightness-row button.is-level { background: var(--fg, #eee); color: var(--bg, #1b1b1b); }

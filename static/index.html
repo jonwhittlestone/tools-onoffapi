@@ -639,9 +639,26 @@
             return (a.domain === 'script' ? scriptLabels : automationLabels)[a.state];
         }
 
+        const brightnessLevels = [25, 50, 100];
+
+        // The level button that matches the bulb's brightness (within 2%), if any.
+        function nearestLevel(a) {
+            return a.state === 'on' ? brightnessLevels.find(p => Math.abs(p - (a.brightness || 0)) <= 2) : undefined;
+        }
+
         function renderAutomationState(a) {
             const l = automationLabel(a);
-            setBadge('auto-' + a.id, l.badge);
+            setBadge('auto-' + a.id, a.dimmable && a.state === 'on' && a.brightness ? `${l.badge} · ${a.brightness}%` : l.badge);
+            if (a.dimmable) {
+                const level = nearestLevel(a);
+                brightnessLevels.forEach(p => {
+                    const b = document.getElementById(`auto-level-${a.id}-${p}`);
+                    if (b) {
+                        b.classList.toggle('is-level', p === level);
+                        b.disabled = a.state !== 'on' && a.state !== 'off';
+                    }
+                });
+            }
             const btn = document.getElementById('auto-btn-' + a.id);
             if (btn) {
                 btn.textContent = l.button;
@@ -676,8 +693,13 @@
                             <p class="automation-entity">${a.entity_id}</p>
                             <div class="machine-actions">
                                 <button class="automation-btn" id="auto-btn-${a.id}" onclick="toggleAutomation('${a.id}', this)"></button>
-                                <span class="status" id="auto-status-${a.id}"></span>
                             </div>
+                            ${a.dimmable ? `
+                            <p class="brightness-label">Brightness</p>
+                            <div class="brightness-row">
+                                ${brightnessLevels.map(p => `<button id="auto-level-${a.id}-${p}" onclick="setBrightness('${a.id}', ${p}, this)">${p}%</button>`).join('')}
+                            </div>` : ''}
+                            <span class="status" id="auto-status-${a.id}"></span>
                         </div>
                     </div>`).join('');
                 filterCards(document.getElementById('card-search').value);
@@ -685,6 +707,29 @@
             list.forEach(renderAutomationState);
             clearTimeout(automationsTimer);
             automationsTimer = setTimeout(loadAutomations, 30000); // pick up changes made elsewhere (HA app, Kindle)
+        }
+
+        // Feature 20: set a light's level (also turns it on).
+        async function setBrightness(id, percent, btn) {
+            const status = document.getElementById('auto-status-' + id);
+            btn.disabled = true;
+            status.textContent = '…';
+            try {
+                const res = await fetch(`./automations/${id}/brightness`, {
+                    method: 'POST',
+                    headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ percent }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.status === 401) { logout(); return; }
+                if (!res.ok) { status.textContent = 'Error: ' + (data.error || res.status); return; }
+                status.textContent = '';
+                renderAutomationState(data);
+            } catch (e) {
+                status.textContent = 'Network error';
+            } finally {
+                btn.disabled = false;
+            }
         }
 
         async function toggleAutomation(id, btn) {

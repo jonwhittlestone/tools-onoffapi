@@ -3309,3 +3309,76 @@ if tok := r.Header.Get("X-Automations-Token"); tok != "" && automationsToken != 
   - Red `5d7e27f` → green `dec4a9e`. `ToggleService` already handled `light`, so the change is one allowlist line and tests.
   - Deployed. The live list shows `living-room-bulb=on`. With the scoped token it went off (0.17 s) and then on (1.09 s, waiting for the bulb to report), ending as found.
   - The Kindle now has four tiles in a 2×2 grid (grindon `feat/switches-balanced-rows`).
+
+### Feature 19 status (2026-12-18, end of day)
+
+All merged to `main` and live on doylestonex:
+
+| PR | Repo | What |
+|---|---|---|
+| #60 | onoffapi | automations entity, `/automations` API, dashboard cards, scoped `AUTOMATIONS_TOKEN` |
+| #61 | onoffapi | toggle waits for HA to report the change; stopping Office Climate 1H turns the aircon off |
+| #62 | onoffapi | Living Room Bulb (`light.smart_multicolor_bulb`, Tapo, Matter) added to the allowlist |
+| #41 | grindon | Kindle ▦ switches screen (tiles), plus the fix for screens named by pointer address |
+| #42 | grindon | corner icons swapped: ↻ ▦ Wi-Fi |
+| #43 | grindon | tiles spread evenly over the rows (4 → 2×2) |
+
+`.env` on doylestonex has `HA_URL`, `HA_TOKEN` and `AUTOMATIONS_TOKEN` for onoffapi, and `ONOFFAPI_URL` and `AUTOMATIONS_TOKEN` for grindon. Backups: `~/onoffapi-data/tv-state.json.bak-*` and `.env.bak-20261218-172106`.
+
+## Feature 20 — Brightness buttons for the Living Room Bulb: 25% | 50% | 100% (planned 2026-12-18)
+
+> can the lamp buttons contain sub switches for 25% | 50% | 100% brightness
+
+### Decisions (Jon, 2026-12-18)
+
+1. **Only the Living Room Bulb** gets them. It's the only dimmable light (`light`, colour modes `color_temp`/`hs`/`xy`). Study Lamp and Office Climate are smart **plugs** (`switch`) and stay on/off.
+2. **Dashboard and Kindle** both get the buttons (Claude's recommendation, accepted).
+
+### Shape
+
+- **onoffapi API:** `POST /automations/{id}/brightness` with `{"percent": 25|50|100}` (1–100 accepted) calls `light.turn_on` with `brightness_pct`, which also turns the bulb on if it's off.
+  - A non-`light` automation gets 422, an unknown id 404, and HA down 503.
+  - Like `toggle`, it waits up to 2 s for HA to report the new level.
+- **List:** `GET /automations` adds `brightness` (a percentage, rounded from HA's 0–255) for lights that are on, and `dimmable: true` for every `light`.
+- **HA client:** a new `Entity(ctx, id)` returns the state plus `attributes.brightness`, and `State` reads through it. A new `CallData(ctx, domain, service, data)` carries `brightness_pct`.
+- **Scoped token:** the Kindle's door is widened to `POST /automations/{id}/brightness`, still nothing else.
+- **Dashboard card (bulb only):** under the toggle, a row of three buttons, `25%` `50%` `100%`, with the current level highlighted. The badge reads `💡 On · 50%`.
+- **Kindle tile (bulb only):** the top part toggles on/off. Along the bottom edge are three strips, `25%` `50%` `100%` (about 105 × 55 px each on the 2×2 grid), with the current level drawn inverted. The label reads `ON · 50%`.
+  - Action: `bright:<id>:<pct>`. Strips come before the tile in the hit list, so they win.
+  - A strip tap keeps the screen open for 2 more minutes, like a tile tap.
+
+```go
+// onoffapi: one HA call sets the level (and turns it on).
+h.ha.CallData(ctx, "light", "turn_on", map[string]any{"entity_id": a.EntityID, "brightness_pct": pct})
+
+// HA reports brightness as 0–255; the dashboard and Kindle think in percent.
+func pct255(b int) int { return (b*100 + 127) / 255 }
+
+// grindon: the strip's action carries the id and the level.
+const ActBrightPrefix = "bright:" // "bright:living-room-bulb:50"
+```
+
+### Commit plan tracker
+
+Branches: `feature/20-bulb-brightness` (onoffapi), `feat/bulb-brightness` (grindon). Mockups first (Jon asked), then build.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 116 | onoffapi | 🔴 | test: `Entity` parses brightness; list has `brightness`/`dimmable`; `POST …/brightness` 25/50/100 → `light.turn_on brightness_pct`, 400 bad percent, 422 non-light, 404, 503; settles on the new level; the scoped token opens it, nothing more | `bd732db` | ✅ |
+| 117 | onoffapi | 🟢 | feat: `Entity`, `CallData`, brightness handler, middleware door | `5fc0a3d` | ✅ |
+| 118 | onoffapi | — | feat(ui): bulb card 25/50/100 row, badge `On · 50%` | `b7911ae` | ✅ |
+| 119 | grindon | 🔴 | test: client `SetBrightness` and `Brightness` parse; tile `ON · 50%` + `Dimmable`; strips are hits ahead of the tile; strip tap sets the level, redraws, keeps the screen open; golden | `1e73722` (grindon) | ✅ |
+| 120 | grindon | 🟢 | feat: strips on the bulb tile | `2a3d059` (grindon) | ✅ |
+| 121 | both | — | deploy, live test (25 → 50 → 100 → back to the bulb's original level), PRs, merge | deployed 18:34, live-tested | ✅ (PRs below) |
+
+### Log
+
+- **2026-12-18:** planned. Jon asked for mockups before building; they're in the vault at `26-onoffapi/mockups/`.
+- **2026-12-18:** Jon approved the mockups ("yes"). Built red → green straight through.
+  - **116 red** (`bd732db`) failed only to compile, on the missing `haEntity`/`Entity`/`CallData`. **117 green** (`5fc0a3d`). `-race` is clean.
+  - **118** (`b7911ae`): a local check against a fake HA at 390 px in dark mode, as in the mockup. Tapping 25% sent `light.turn_on brightness_pct=25`, the badge changed to `💡 On · 25%` and the 25% button was highlighted.
+  - **grindon 119 red** (`1e73722`), **120 green** (`2a3d059`). The first golden crowded the name and level together, so the name went near the top and the level just above the strips; checked by eye, it matches the mockup. The new goldens are `switches-bulb-levels` and `switches-bulb-off`.
+- **2026-12-18 18:34–18:37, deployed and live-tested** (backup `tv-state.json.bak-*`). The bulb started on at brightness 127 (about 50%), warm white 2702 K.
+  - The dashboard API set 25%, then 100%. A Kindle strip tap at (585,441) logged `switch living-room-bulb set to 50%`, and the tile redrew as `ON · 50%`.
+  - `study-lamp` brightness → 422.
+  - HA's history shows each update. The bulb was restored to exactly 127 at 2702 K (`brightness_pct` doesn't change the colour).

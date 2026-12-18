@@ -3382,3 +3382,6 @@ Branches: `feature/20-bulb-brightness` (onoffapi), `feat/bulb-brightness` (grind
   - The dashboard API set 25%, then 100%. A Kindle strip tap at (585,441) logged `switch living-room-bulb set to 50%`, and the tile redrew as `ON · 50%`.
   - `study-lamp` brightness → 422.
   - HA's history shows each update. The bulb was restored to exactly 127 at 2702 K (`brightness_pct` doesn't change the colour).
+- **2026-12-18 18:43, levels changed to 10 / 50 / 100** (Jon: "can you change 25% to 10%"). The API already took any 1–100, so only the buttons changed: dashboard `brightnessLevels` (`5b67502`) and grindon `view.BrightLevels`, red `b68aae1` → green `059e47b`.
+  - Deployed. A live Kindle tap on the 10% strip logged `set to 10%`; HA reported brightness 26, and the tile showed `ON · 10%` with the 10% strip black.
+  - The bulb was restored to its pre-test brightness of 63 at 2702 K.

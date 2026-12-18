@@ -3292,3 +3292,16 @@ if tok := r.Header.Get("X-Automations-Token"); tok != "" && automationsToken != 
   - **Local, scoped token:** `/automations` → **200**, `/machines` → **401**, `POST /machines/doylestone02/wake` → **401**, and toggle → **503** "home assistant is not configured".
   - **grindon (Kindle):** the log says `switches on (onoffapi http://127.0.0.1:8082)`. A simulated tap at (672,47) logged `tap: switches`, and the rendered screen showed the three tiles, greyed (onoffapi up, HA not configured). Back (215,540) logged `switchesback`, and `state.json` has `switches.open: false`.
   - **To finish (needs the token):** put `HA_TOKEN` in onoffapi's `.env`, re-run `make deploy` (podman reads `--env-file` only at `run`), then toggle Study Lamp on → off from the dashboard and from the Kindle, and start then stop Office Climate 1H.
+- **2026-12-18 ~17:50, `HA_TOKEN` installed** (Jon put it at `~/ha-token`; it checked out with 200 from HA and went into `.env`, and the file was deleted). Redeployed. The live states were real.
+- **Live smoke test found two bugs:**
+  1. **Stale state after a toggle.** The Matter and Zigbee plugs report the new state a moment after the service call returns, so `POST …/toggle` answered with the old state.
+  2. **Stopping Office Climate 1H left the aircon on.** `script.turn_off` stops the script mid-run, skipping its final `switch.turn_off`.
+  - Both devices were put back with direct HA calls: Study Lamp on, aircon off.
+- **Fix (branch `feature/19b-toggle-settle-and-stop`):** red `c21c743` → green `d229346`.
+  - `toggle` re-reads every 150 ms, for up to 2 s, until the state changes (tested with a fake HA that reports changes late).
+  - `Automation.StopTurnsOff`: stopping `office-climate-1h` also calls `switch.turn_off` on `switch.office_climate_sonoff_s60zbtpg`.
+- **Retest (18:02, live):**
+  - Study Lamp toggled on → off with the API key and with the scoped token. Each response showed the true new state, in 0.2–1.0 s.
+  - Office Climate 1H start showed the script and the aircon on. Stop showed both off.
+  - From the Kindle (grindon), simulated taps: ▦ opened the tiles, a Study Lamp tap turned it off and drew OFF, a second tap turned it on and drew the inverted ON tile, and Back closed the screen. HA's history confirms each change.
+  - Someone else switched the lamp during the test (17:57:23 off, 18:01:02 off, 18:02:37 on), which is why an earlier "before" read was off. Everything was left as found: lamp on, aircon off, script idle.

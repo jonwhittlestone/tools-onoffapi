@@ -13,6 +13,10 @@ type Automation struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	EntityID string `json:"entity_id"`
+	// StopTurnsOff is an entity to switch off when this script is stopped
+	// mid-run: stopping a script skips its remaining steps, including its own
+	// "off" at the end.
+	StopTurnsOff string `json:"stop_turns_off,omitempty"`
 }
 
 // Domain is the part of the entity ID before the dot ("switch", "script").
@@ -47,9 +51,9 @@ type AutomationStore struct {
 // To add one: find its entity ID (`make ha-entities`), add a line, redeploy.
 func NewAutomationStore() *AutomationStore {
 	return &AutomationStore{list: []Automation{
-		{ID: "study-lamp", Name: "Study Lamp", EntityID: "switch.downstairs_study_study_lamp"},            // Matter plug
-		{ID: "office-climate-1h", Name: "Office Climate 1H", EntityID: "script.office_climate_1h"},        // plug on, 1 h, off
-		{ID: "office-climate", Name: "Office Climate", EntityID: "switch.office_climate_sonoff_s60zbtpg"}, // Zigbee plug (aircon)
+		{ID: "study-lamp", Name: "Study Lamp", EntityID: "switch.downstairs_study_study_lamp"},                                                            // Matter plug
+		{ID: "office-climate-1h", Name: "Office Climate 1H", EntityID: "script.office_climate_1h", StopTurnsOff: "switch.office_climate_sonoff_s60zbtpg"}, // plug on, 1 h, off
+		{ID: "office-climate", Name: "Office Climate", EntityID: "switch.office_climate_sonoff_s60zbtpg"},                                                 // Zigbee plug (aircon)
 	}}
 }
 

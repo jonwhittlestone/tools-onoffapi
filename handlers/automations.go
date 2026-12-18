@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 type AutomationHandler struct {
 	store *models.AutomationStore
 	ha    haClient
+	// After a service call, HA reports the new state a moment later (the
+	// plugs confirm over Matter/Zigbee). toggle re-reads every poll, for up
+	// to settle, until the state changes.
+	settle, poll time.Duration
 }
 
 // automationView is the JSON shape of one automation with its live state.
@@ -28,7 +33,7 @@ const stateUnavailable = "unavailable"
 
 // NewAutomationHandler wires the handler to an HA client (nil: not configured).
 func NewAutomationHandler(store *models.AutomationStore, ha haClient) *AutomationHandler {
-	return &AutomationHandler{store: store, ha: ha}
+	return &AutomationHandler{store: store, ha: ha, settle: 2 * time.Second, poll: 150 * time.Millisecond}
 }
 
 // NewAutomationHandlerForHA builds the real client from HA_URL and HA_TOKEN.
@@ -69,6 +74,26 @@ func (h *AutomationHandler) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// settled re-reads the entity until its state differs from before, or the
+// settle time runs out, and returns the latest state it saw.
+func (h *AutomationHandler) settled(ctx context.Context, entityID, before string) string {
+	deadline := time.Now().Add(h.settle)
+	for {
+		st, err := h.ha.State(ctx, entityID)
+		if err != nil {
+			st = stateUnavailable
+		}
+		if st != before || !time.Now().Before(deadline) {
+			return st
+		}
+		select {
+		case <-ctx.Done():
+			return st
+		case <-time.After(h.poll):
+		}
+	}
+}
+
 // toggle reads the current state (a script needs it to choose start or
 // stop), calls the matching service, then returns the state after it.
 func (h *AutomationHandler) toggle(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +106,7 @@ func (h *AutomationHandler) toggle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "home assistant is not configured")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	state, err := h.ha.State(ctx, a.EntityID)
 	if err != nil {
@@ -97,9 +122,13 @@ func (h *AutomationHandler) toggle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "home assistant: "+err.Error())
 		return
 	}
-	after, err := h.ha.State(ctx, a.EntityID)
-	if err != nil {
-		after = stateUnavailable
+	if service == "turn_off" && a.StopTurnsOff != "" {
+		d, _, _ := strings.Cut(a.StopTurnsOff, ".")
+		if err := h.ha.Call(ctx, d, "turn_off", a.StopTurnsOff); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "home assistant: stopped, but "+a.StopTurnsOff+" is still on: "+err.Error())
+			return
+		}
 	}
+	after := h.settled(ctx, a.EntityID, state)
 	writeJSON(w, http.StatusOK, automationView{Automation: a, Domain: a.Domain(), State: after})
 }

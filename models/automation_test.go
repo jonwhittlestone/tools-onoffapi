@@ -8,7 +8,9 @@ func TestAutomationStore_SeedsTheThreeFavourites(t *testing.T) {
 	s := NewAutomationStore()
 	want := []Automation{
 		{ID: "study-lamp", Name: "Study Lamp", EntityID: "switch.downstairs_study_study_lamp"},
-		{ID: "office-climate-1h", Name: "Office Climate 1H", EntityID: "script.office_climate_1h"},
+		// Stopping the 1-hour script skips its own "off" step, so onoffapi
+		// turns the aircon plug off itself (found in the live smoke test).
+		{ID: "office-climate-1h", Name: "Office Climate 1H", EntityID: "script.office_climate_1h", StopTurnsOff: "switch.office_climate_sonoff_s60zbtpg"},
 		{ID: "office-climate", Name: "Office Climate", EntityID: "switch.office_climate_sonoff_s60zbtpg"},
 	}
 	got := s.GetAll()
@@ -92,6 +94,21 @@ func TestAutomationStore_EverySeedIsToggleable(t *testing.T) {
 	for _, a := range NewAutomationStore().GetAll() {
 		if _, err := ToggleService(a.Domain(), "off"); err != nil {
 			t.Errorf("%s (%s): %v", a.ID, a.EntityID, err)
+		}
+	}
+}
+
+// StopTurnsOff must name an entity that can be switched off.
+func TestAutomationStore_StopTurnsOffIsASwitch(t *testing.T) {
+	for _, a := range NewAutomationStore().GetAll() {
+		if a.StopTurnsOff == "" {
+			continue
+		}
+		if a.Domain() != "script" {
+			t.Errorf("%s: StopTurnsOff only makes sense on a script", a.ID)
+		}
+		if d := (Automation{EntityID: a.StopTurnsOff}).Domain(); d != "switch" && d != "light" && d != "fan" && d != "input_boolean" {
+			t.Errorf("%s: can't turn off %q", a.ID, a.StopTurnsOff)
 		}
 	}
 }

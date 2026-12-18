@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -15,10 +16,46 @@ import (
 // memHA is an in-memory haClient: service calls change the state the way
 // Home Assistant would, and err makes every call fail (HA down).
 type memHA struct {
-	mu     sync.Mutex
-	states map[string]string
-	calls  []string
-	err    error
+	mu        sync.Mutex
+	states    map[string]string
+	bright    map[string]int // 0–255, lights only
+	lagBright int            // reads that still return the old brightness after a change
+	oldBright map[string]int
+	calls     []string
+	err       error
+}
+
+func (m *memHA) Entity(ctx context.Context, entityID string) (haEntity, error) {
+	st, err := m.State(ctx, entityID)
+	if err != nil {
+		return haEntity{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if old, ok := m.oldBright[entityID]; ok && m.lagBright > 0 {
+		m.lagBright--
+		return haEntity{State: st, Brightness: old}, nil
+	}
+	return haEntity{State: st, Brightness: m.bright[entityID]}, nil
+}
+
+// CallData handles light.turn_on with brightness_pct (the only use).
+func (m *memHA) CallData(_ context.Context, domain, service string, data map[string]any) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
+	e, _ := data["entity_id"].(string)
+	pct, _ := data["brightness_pct"].(int)
+	m.calls = append(m.calls, domain+"."+service+" "+e+" brightness_pct="+strconv.Itoa(pct))
+	if m.bright == nil {
+		m.bright = map[string]int{}
+	}
+	m.oldBright = map[string]int{e: m.bright[e]}
+	m.states[e] = "on"
+	m.bright[e] = (pct*255 + 50) / 100
+	return nil
 }
 
 func (m *memHA) State(_ context.Context, entityID string) (string, error) {

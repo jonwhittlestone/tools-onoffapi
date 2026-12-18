@@ -47,13 +47,15 @@ type AutomationStore struct {
 	list []Automation
 }
 
-// NewAutomationStore seeds the Home Assistant favourites on doylestone66.
+// NewAutomationStore seeds the Home Assistant favourites on doylestone66,
+// plus the living-room bulb (added by Jon, 2026-12-18).
 // To add one: find its entity ID (`make ha-entities`), add a line, redeploy.
 func NewAutomationStore() *AutomationStore {
 	return &AutomationStore{list: []Automation{
 		{ID: "study-lamp", Name: "Study Lamp", EntityID: "switch.downstairs_study_study_lamp"},                                                            // Matter plug
 		{ID: "office-climate-1h", Name: "Office Climate 1H", EntityID: "script.office_climate_1h", StopTurnsOff: "switch.office_climate_sonoff_s60zbtpg"}, // plug on, 1 h, off
 		{ID: "office-climate", Name: "Office Climate", EntityID: "switch.office_climate_sonoff_s60zbtpg"},                                                 // Zigbee plug (aircon)
+		{ID: "living-room-bulb", Name: "Living Room Bulb", EntityID: "light.smart_multicolor_bulb"},                                                       // Tapo multicolour bulb, Matter
 	}}
 }
 

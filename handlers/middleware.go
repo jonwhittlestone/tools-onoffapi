@@ -26,8 +26,10 @@ func RequireAPIKey(apiKey string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Public routes — no API key required
 		// /health: readiness probe
-		// everything else non-/machines and non-/network-mode: static frontend assets
-		protected := strings.HasPrefix(r.URL.Path, "/machines") || r.URL.Path == "/network-mode"
+		// everything else non-/machines, non-/automations and non-/network-mode: static frontend assets
+		protected := strings.HasPrefix(r.URL.Path, "/machines") ||
+			strings.HasPrefix(r.URL.Path, "/automations") ||
+			r.URL.Path == "/network-mode"
 		if r.URL.Path == "/health" || !protected {
 			next.ServeHTTP(w, r)
 			return

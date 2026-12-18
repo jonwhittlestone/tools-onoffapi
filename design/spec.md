@@ -3209,15 +3209,15 @@ Branch: `feature/19-automations` (onoffapi).
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 106 | onoffapi | 🔴 | test: `models.Automation` — seeded allowlist has the 3 favourites, `GetByID`, `Domain()`; `toggleService(domain, state)` per the table; an unsupported domain is an error; every seeded entity's domain is supported | | ⬜ |
-| 107 | onoffapi | 🟢 | feat: `models/automation.go` — `AutomationStore` seeded with the real entity IDs from Step 0 | | ⬜ |
-| 108 | onoffapi | 🔴 | test: HA client against a fake HA — Bearer header, `GET /api/states/{e}` parses `state`, `POST /api/services/{d}/{s}` sends `{"entity_id": e}`, non-2xx → error, times out (2 s) | | ⬜ |
-| 109 | onoffapi | 🟢 | feat: `handlers/homeassistant.go` — `httpHAClient` | | ⬜ |
-| 110 | onoffapi | 🔴 | test: `/automations` without a key → 401 (the auth gap), device token → 401; `GET` lists states, HA down → 200 with `"unavailable"`; `POST …/toggle` → 404 unknown, 503 when unconfigured or down, 200 with the new state, and the right service called for a light vs a running script | | ⬜ |
-| 111 | onoffapi | 🟢 | feat: automation handlers, middleware protects `/automations`, wired in `main.go` from `HA_URL`/`HA_TOKEN` | | ⬜ |
-| 112 | onoffapi | 🔴 | test: `X-Automations-Token` opens `GET /automations` and `POST /automations/{id}/toggle`; a wrong token → 401; the token on `/machines`, `/network-mode` or a TV door → 401; an unset `AUTOMATIONS_TOKEN` opens nothing | | ⬜ |
-| 113 | onoffapi | 🟢 | feat: `automationsDoor` in `RequireAPIKey`, `AUTOMATIONS_TOKEN` from `.env` | | ⬜ |
-| 114 | onoffapi | — | feat(ui): 🏠 Automations cards (badge, toggle, search); `make automations`, `make ha-entities`; README (endpoints, `.env` keys, diagram) | | ⬜ |
+| 106 | onoffapi | 🔴 | test: `models.Automation` — seeded allowlist has the 3 favourites, `GetByID`, `Domain()`; `toggleService(domain, state)` per the table; an unsupported domain is an error; every seeded entity's domain is supported | `b5a32bf` | ✅ |
+| 107 | onoffapi | 🟢 | feat: `models/automation.go` — `AutomationStore` seeded with the real entity IDs from Step 0 | `aededfe` | ✅ |
+| 108 | onoffapi | 🔴 | test: HA client against a fake HA — Bearer header, `GET /api/states/{e}` parses `state`, `POST /api/services/{d}/{s}` sends `{"entity_id": e}`, non-2xx → error, times out (2 s) | `297353a` | ✅ |
+| 109 | onoffapi | 🟢 | feat: `handlers/homeassistant.go` — `httpHAClient` | `e16233d` | ✅ |
+| 110 | onoffapi | 🔴 | test: `/automations` without a key → 401 (the auth gap), device token → 401; `GET` lists states, HA down → 200 with `"unavailable"`; `POST …/toggle` → 404 unknown, 503 when unconfigured or down, 200 with the new state, and the right service called for a light vs a running script | `353a72b` | ✅ |
+| 111 | onoffapi | 🟢 | feat: automation handlers, middleware protects `/automations`, wired in `main.go` from `HA_URL`/`HA_TOKEN` | `c6cd85c` | ✅ |
+| 112 | onoffapi | 🔴 | test: `X-Automations-Token` opens `GET /automations` and `POST /automations/{id}/toggle`; a wrong token → 401; the token on `/machines`, `/network-mode` or a TV door → 401; an unset `AUTOMATIONS_TOKEN` opens nothing | `0e7d2db` | ✅ |
+| 113 | onoffapi | 🟢 | feat: `automationsDoor` in `RequireAPIKey`, `AUTOMATIONS_TOKEN` from `.env` | `960945f` | ✅ |
+| 114 | onoffapi | — | feat(ui): 🏠 Automations cards (badge, toggle, search); `make automations`, `make ha-entities`; README (endpoints, `.env` keys, diagram) | `ad17426` | ✅ |
 | 115 | onoffapi | — | deploy to doylestonex (with `AUTOMATIONS_TOKEN` generated there, never printed); smoke test: toggle Study Lamp on → off from the dashboard (phone, 390 px), start then stop OFFICE CLIMATE 1H, check that `/automations` without a key gets 401 over `howapped.zapto.org`, and check that the scoped token gets 200 on `/automations` and 401 on `/machines` | | ⬜ |
 | → | grindon | | **Kindle switches screen:** Commits 50a–52 in the Kindle project note (`26-kindle-now-next/main.md`, `## 25`), after 115 is live | | ⬜ |
 
@@ -3284,3 +3284,5 @@ if tok := r.Header.Get("X-Automations-Token"); tok != "" && automationsToken != 
 
 - **2026-12-18:** planned. Environment audit above. Decisions 1–4 taken with Jon. Waiting for Jon's review of the plan and for Step 0 (the token).
 - **2026-12-18:** added a secondary goal: the Kindle switches screen (decisions 5–6, and Commits 112–113 for the scoped token). The old 112/113 became 114/115.
+- **2026-12-18, building (Jon: "go until completion", so no pause per commit):** the entity IDs came from HA's registry (above), because `~/ha-token` wasn't on doylestonex yet. Commits 106–114 landed red → green in order. Each red commit failed only to compile, on the missing names. `go test -race` passes on the handler fan-out.
+- **2026-12-18, UI check (114):** a local build against a fake HA (a small Python server) at 390 px in dark mode. The three cards show under 🏠 Automations with badges `💡 On` / `Idle` / `Off`. Searching "office" expanded just the two office cards, and ▶ START on Office Climate 1H called `script.turn_on`, which changed the badge to `⏱ Running` and the button to `■ STOP`. `/automations` without a key → 401.

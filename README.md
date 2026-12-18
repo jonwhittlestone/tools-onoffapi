@@ -252,7 +252,7 @@ flowchart LR
 | Endpoint | Does |
 |---|---|
 | `GET /automations` | Lists the allowlist with live states. If HA is down, the states are `unavailable` and the response is still 200. |
-| `POST /automations/{id}/brightness` | Lights only: `{"percent": 1–100}` sets the level and turns it on (the dashboard offers 25 / 50 / 100). 400 for a bad percent, 422 for anything that can't dim. |
+| `POST /automations/{id}/brightness` | Lights only: `{"percent": 1–100}` sets the level and turns it on (the dashboard offers 10 / 50 / 100). 400 for a bad percent, 422 for anything that can't dim. |
 | `POST /automations/{id}/toggle` | A switch toggles. A script starts when idle and stops while running. Returns the new state. 404 for an unknown id, 503 if HA isn't configured or can't be reached. |
 
 - **Allowlist:** `models/automation.go`. Requests name onoffapi's id, never an HA entity or service. To add one, `make ha-entities Q=<word>` finds its entity ID; add a line and redeploy.

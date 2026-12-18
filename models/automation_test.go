@@ -4,7 +4,7 @@ import "testing"
 
 // The allowlist is the security boundary for Feature 19: onoffapi can only
 // ever touch the Home Assistant entities seeded here.
-func TestAutomationStore_SeedsTheThreeFavourites(t *testing.T) {
+func TestAutomationStore_SeedsTheAllowlist(t *testing.T) {
 	s := NewAutomationStore()
 	want := []Automation{
 		{ID: "study-lamp", Name: "Study Lamp", EntityID: "switch.downstairs_study_study_lamp"},
@@ -12,6 +12,7 @@ func TestAutomationStore_SeedsTheThreeFavourites(t *testing.T) {
 		// turns the aircon plug off itself (found in the live smoke test).
 		{ID: "office-climate-1h", Name: "Office Climate 1H", EntityID: "script.office_climate_1h", StopTurnsOff: "switch.office_climate_sonoff_s60zbtpg"},
 		{ID: "office-climate", Name: "Office Climate", EntityID: "switch.office_climate_sonoff_s60zbtpg"},
+		{ID: "living-room-bulb", Name: "Living Room Bulb", EntityID: "light.smart_multicolor_bulb"}, // Tapo, Matter
 	}
 	got := s.GetAll()
 	if len(got) != len(want) {

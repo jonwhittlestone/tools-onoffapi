@@ -61,6 +61,7 @@ func newMemHA() *memHA {
 		"switch.downstairs_study_study_lamp":    "off",
 		"script.office_climate_1h":              "off",
 		"switch.office_climate_sonoff_s60zbtpg": "on",
+		"light.smart_multicolor_bulb":           "off",
 	}}
 }
 
@@ -136,6 +137,7 @@ func TestListAutomations_WithStates(t *testing.T) {
 		{"study-lamp", "Study Lamp", "switch.downstairs_study_study_lamp", "switch", "off"},
 		{"office-climate-1h", "Office Climate 1H", "script.office_climate_1h", "script", "off"},
 		{"office-climate", "Office Climate", "switch.office_climate_sonoff_s60zbtpg", "switch", "on"},
+		{"living-room-bulb", "Living Room Bulb", "light.smart_multicolor_bulb", "light", "off"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d automations: %+v", len(got), got)
@@ -156,8 +158,8 @@ func TestListAutomations_HADownStillRenders(t *testing.T) {
 	}
 	var got []automationJSON
 	json.Unmarshal(w.Body.Bytes(), &got) //nolint:errcheck
-	if len(got) != 3 {
-		t.Fatalf("expected all 3 automations, got %d", len(got))
+	if len(got) != 4 {
+		t.Fatalf("expected all 4 automations, got %d", len(got))
 	}
 	for _, a := range got {
 		if a.State != "unavailable" {
@@ -170,7 +172,7 @@ func TestListAutomations_NotConfigured(t *testing.T) {
 	w := doAutomations(t, automationsServer(nil), "GET", "/automations", withKey)
 	var got []automationJSON
 	json.Unmarshal(w.Body.Bytes(), &got) //nolint:errcheck
-	if w.Code != http.StatusOK || len(got) != 3 || got[0].State != "unavailable" {
+	if w.Code != http.StatusOK || len(got) != 4 || got[0].State != "unavailable" {
 		t.Fatalf("expected 200 with unavailable states, got %d %s", w.Code, w.Body)
 	}
 }
@@ -239,5 +241,18 @@ func TestToggleAutomation_GetIsNotAllowed(t *testing.T) {
 	}
 	if len(ha.calls) != 0 {
 		t.Errorf("a GET toggled: %v", ha.calls)
+	}
+}
+
+func TestToggleAutomation_Light(t *testing.T) {
+	ha := newMemHA()
+	w := doAutomations(t, automationsServer(ha), "POST", "/automations/living-room-bulb/toggle", withKey)
+	var got automationJSON
+	json.Unmarshal(w.Body.Bytes(), &got) //nolint:errcheck
+	if w.Code != http.StatusOK || got.State != "on" {
+		t.Fatalf("expected 200 on, got %d %+v", w.Code, got)
+	}
+	if len(ha.calls) != 1 || ha.calls[0] != "light.toggle light.smart_multicolor_bulb" {
+		t.Errorf("calls = %v", ha.calls)
 	}
 }

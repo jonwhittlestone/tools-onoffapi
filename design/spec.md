@@ -3138,3 +3138,149 @@ Branches: `feature/british-voices` (COUNT-US-DOWN), `feature/v0.6-clockwise-voic
 - **Dashboard:** the preview's ring is mirrored (`translate(0 1080) scale(1 -1)` after the rotate); checked at 75% left: the gap runs 12 → 3 o'clock. `tv-state.json.bak-20261202-091629` taken before deploying.
 - **Installed:** v0.6.0 (versionCode 7) on both TVs. One poll each failed with HTTP 502 at 09:19:3x, during the deploy's restart; none after.
 - **Sound test (09:21):** a 1-minute timer whose lock was a 10-minute "Sound test" countdown with audio, on both TVs. The front room TV was in use (BBC on screen, the lock dismissed with the parent code), so it was cancelled after 40 s, before it locked: the box went within 3 s of the cancel, which also shows the 2 s polling. The front room was left idle (unlocked), as it was in effect. The living room TV was in standby, so its plain lock was put back. The ring and voices are still to be seen and heard on a TV.
+
+## Feature 19 — Automations: Home Assistant favourites as a first-class entity (planned 2026-12-18)
+
+> I would like another first class entity alongside machines: automations. Under this endpoint we can select any number of home automations to invoke. […] The various automations that can be toggled via the onoffapi are the favourites (Study Lamp, OFFICE CLIMATE 1H, OFFICE CLIMATE).
+
+### Environment audit (2026-12-18)
+
+- Home Assistant is the Container install on **doylestone66** (Pi 5, `192.168.0.253:8123`, HA 2026.4.4), on the LAN only, with no Tailscale.
+- From **doylestonex** (`192.168.0.115`, where onoffapi runs with `--network host`), `curl http://192.168.0.253:8123/api/` and `http://doylestone66.local:8123/api/` both return **401**. HA is reachable, and only the token is missing.
+- **Auth gap found:** `RequireAPIKey` protects only `/machines*` and `/network-mode`. Every other path is treated as a public static asset. A new `/automations` route would be **public** unless the middleware changes. This is pinned by the first red test.
+
+### Decisions (Jon, 2026-12-18)
+
+1. **No Tailscale for doylestone66.** onoffapi calls HA from inside the LAN (doylestonex → doylestone66). The dashboard is already reached through doylestonex's Traefik and the API key. Plex, the phones' HA app and the browser bookmarks stay untouched. *(Claude's recommendation, accepted.)*
+2. **Toggle and show the state.** Each automation card shows its live HA state (On/Off, or Running/Idle for a script), and tapping it flips that state.
+3. **A fixed allowlist in code**, seeded like the machines: the three HA favourites. To add one, add a line and redeploy. The API can only touch entities on the list. It can never call an arbitrary HA service.
+4. **Token:** Jon creates an HA long-lived access token, and Claude installs it in doylestonex's `.env` as `HA_TOKEN` (never printed or committed), with `HA_URL=http://192.168.0.253:8123`. The IP is used rather than `.local` because mDNS isn't guaranteed inside the podman container.
+5. **Secondary goal: the Kindle (grindon) gets a switches screen** fed by onoffapi. Grindon calls onoffapi on `127.0.0.1:8082`, since both run on doylestonex. Its plan is in the Kindle project note, `## 25`.
+6. **A scoped `AUTOMATIONS_TOKEN` for grindon**, not the full `API_KEY`. Sent as `X-Automations-Token`, it opens exactly two doors: `GET /automations` and `POST /automations/{id}/toggle`. If grindon's `.env` leaked, it couldn't shut down or unlock machines. This is the same idea as the TVs' device tokens.
+
+### Shape
+
+- **An automation** is `{id, name, entity_id}` in the allowlist. onoffapi's `id` is a slug (`study-lamp`), and `entity_id` is HA's (`light.study_lamp`). The real entity IDs are read once from `GET /api/states` after the token is installed (Step 0).
+- **Toggling depends on the domain** (the part of `entity_id` before the dot):
+
+  | Domain | HA state | Tap calls |
+  |---|---|---|
+  | `light`, `switch`, `fan`, `input_boolean`, `automation` | `on`/`off` | `<domain>.toggle` |
+  | `script` | `on` (running) / `off` | `script.turn_on` if off, `script.turn_off` if running |
+  | anything else | — | refused (the seed list is checked by a test) |
+
+- **API** (API key required, and the TVs' device token is refused):
+  - `GET /automations` → `[{id, name, entity_id, domain, state}]`. States are fetched from HA in parallel. If HA is down, each `state` is `"unavailable"`, the response is still **200**, and the dashboard still renders.
+  - `POST /automations/{id}/toggle` → `200 {…, state}`, the state after the call. 404 for an unknown id, **503** if `HA_TOKEN` is unset or HA can't be reached.
+- **HA client:** a small interface so the handlers can be tested against a fake HA (`httptest.Server`), with no real HA in CI:
+
+```go
+// haClient is all onoffapi needs from Home Assistant's REST API.
+type haClient interface {
+	State(ctx context.Context, entityID string) (string, error)            // GET  /api/states/{entity_id}
+	Call(ctx context.Context, domain, service, entityID string) error      // POST /api/services/{domain}/{service}
+}
+
+// Every request carries the long-lived token as a Bearer header.
+req.Header.Set("Authorization", "Bearer "+c.token)
+```
+
+- **Dashboard:** a **🏠 Automations** group below the machines, on the same collapsible-card grid (Feature 9), so the search box finds them too ("lamp" → Study Lamp). The badge shows 💡 On / Off / ⏱ Running / ⚠ unavailable. The card body has one large toggle button, and the state is re-read after each tap.
+- **Devex:** `make automations` (list with states, local) and `make ha-entities` (on doylestonex: list every HA entity ID, to find new ones to add to the allowlist).
+
+### Step 0 — before Commit 106 (Jon, then Claude)
+
+1. **Jon:** HA → profile (bottom left) → **Security** → *Long-lived access tokens* → **Create token** named `onoffapi`. Save it to `~/ha-token` on doylestonex (`ssh doylestonex 'umask 077; cat > ~/ha-token'`, paste, Ctrl-D).
+2. **Claude:** move it into `/home/admin/www/tools-onoffapi/.env` as `HA_TOKEN=…` plus `HA_URL=…`, delete `~/ha-token`, and check that `curl -H "Authorization: Bearer $HA_TOKEN" $HA_URL/api/` gives 200. Then record the three entity IDs here.
+
+**Entity IDs (2026-12-18, from HA's `core.entity_registry` and `frontend.system_data` on doylestone66, read-only):**
+
+| onoffapi id | Name | HA entity | What it is |
+|---|---|---|---|
+| `study-lamp` | Study Lamp | `switch.downstairs_study_study_lamp` | Matter smart plug |
+| `office-climate-1h` | Office Climate 1H | `script.office_climate_1h` | script: plug on, wait 1 h, plug off (`mode: restart`) |
+| `office-climate` | Office Climate | `switch.office_climate_sonoff_s60zbtpg` | Sonoff S60ZBTPG Zigbee plug (the aircon) |
+
+The token wasn't at `~/ha-token` on doylestonex when building started, so it's only needed at Commit 115 (deploy).
+
+### Commit plan tracker
+
+Branch: `feature/19-automations` (onoffapi).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 106 | onoffapi | 🔴 | test: `models.Automation` — seeded allowlist has the 3 favourites, `GetByID`, `Domain()`; `toggleService(domain, state)` per the table; an unsupported domain is an error; every seeded entity's domain is supported | | ⬜ |
+| 107 | onoffapi | 🟢 | feat: `models/automation.go` — `AutomationStore` seeded with the real entity IDs from Step 0 | | ⬜ |
+| 108 | onoffapi | 🔴 | test: HA client against a fake HA — Bearer header, `GET /api/states/{e}` parses `state`, `POST /api/services/{d}/{s}` sends `{"entity_id": e}`, non-2xx → error, times out (2 s) | | ⬜ |
+| 109 | onoffapi | 🟢 | feat: `handlers/homeassistant.go` — `httpHAClient` | | ⬜ |
+| 110 | onoffapi | 🔴 | test: `/automations` without a key → 401 (the auth gap), device token → 401; `GET` lists states, HA down → 200 with `"unavailable"`; `POST …/toggle` → 404 unknown, 503 when unconfigured or down, 200 with the new state, and the right service called for a light vs a running script | | ⬜ |
+| 111 | onoffapi | 🟢 | feat: automation handlers, middleware protects `/automations`, wired in `main.go` from `HA_URL`/`HA_TOKEN` | | ⬜ |
+| 112 | onoffapi | 🔴 | test: `X-Automations-Token` opens `GET /automations` and `POST /automations/{id}/toggle`; a wrong token → 401; the token on `/machines`, `/network-mode` or a TV door → 401; an unset `AUTOMATIONS_TOKEN` opens nothing | | ⬜ |
+| 113 | onoffapi | 🟢 | feat: `automationsDoor` in `RequireAPIKey`, `AUTOMATIONS_TOKEN` from `.env` | | ⬜ |
+| 114 | onoffapi | — | feat(ui): 🏠 Automations cards (badge, toggle, search); `make automations`, `make ha-entities`; README (endpoints, `.env` keys, diagram) | | ⬜ |
+| 115 | onoffapi | — | deploy to doylestonex (with `AUTOMATIONS_TOKEN` generated there, never printed); smoke test: toggle Study Lamp on → off from the dashboard (phone, 390 px), start then stop OFFICE CLIMATE 1H, check that `/automations` without a key gets 401 over `howapped.zapto.org`, and check that the scoped token gets 200 on `/automations` and 401 on `/machines` | | ⬜ |
+| → | grindon | | **Kindle switches screen:** Commits 50a–52 in the Kindle project note (`26-kindle-now-next/main.md`, `## 25`), after 115 is live | | ⬜ |
+
+### Commit notes (key concepts)
+
+**106/107: the allowlist is the security boundary.** The handler resolves `{id}` → entity through the store, so a request can't name an entity or a service.
+
+```go
+func (a Automation) Domain() string { d, _, _ := strings.Cut(a.EntityID, "."); return d }
+
+// toggleService picks the HA service that flips this entity's current state.
+func toggleService(domain, state string) (string, error) {
+	switch domain {
+	case "light", "switch", "fan", "input_boolean", "automation":
+		return "toggle", nil
+	case "script": // a script "toggles" by starting or stopping
+		if state == "on" { return "turn_off", nil }
+		return "turn_on", nil
+	}
+	return "", fmt.Errorf("unsupported domain %q", domain)
+}
+```
+
+**108/109: testing an HTTP client with `httptest.NewServer`.** The test starts a real local HTTP server that plays the part of HA and records what it received. Nothing is mocked inside the client.
+
+```go
+fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer t0k" { w.WriteHeader(401); return }
+	fmt.Fprint(w, `{"entity_id":"light.study_lamp","state":"off"}`)
+}))
+defer fake.Close()
+c := newHAClient(fake.URL, "t0k")
+```
+
+**110/111: fan-out with `sync.WaitGroup`, and failing soft.** `GET /automations` asks HA for each state concurrently, and one slow or dead entity only turns its own state into `"unavailable"`.
+
+```go
+var wg sync.WaitGroup
+for i := range out {
+	wg.Add(1)
+	go func(i int) { defer wg.Done(); out[i].State = h.stateOrUnavailable(ctx, out[i].EntityID) }(i)
+}
+wg.Wait()
+```
+
+**112/113: a second door in the middleware.** It follows the TV pattern: the token is checked against a fixed set of method + path pairs, so the token can't be used anywhere else.
+
+```go
+var automationsPath = regexp.MustCompile(`^/automations(/[^/]+/toggle)?$`)
+
+func automationsDoor(r *http.Request) bool {
+	toggle := strings.HasSuffix(r.URL.Path, "/toggle")
+	return automationsPath.MatchString(r.URL.Path) &&
+		((r.Method == http.MethodGet && !toggle) || (r.Method == http.MethodPost && toggle))
+}
+// in RequireAPIKey, before the API key check (constant-time compare):
+if tok := r.Header.Get("X-Automations-Token"); tok != "" && automationsToken != "" &&
+	subtle.ConstantTimeCompare([]byte(tok), []byte(automationsToken)) == 1 && automationsDoor(r) {
+	next.ServeHTTP(w, r); return
+}
+```
+
+### Log
+
+- **2026-12-18:** planned. Environment audit above. Decisions 1–4 taken with Jon. Waiting for Jon's review of the plan and for Step 0 (the token).
+- **2026-12-18:** added a secondary goal: the Kindle switches screen (decisions 5–6, and Commits 112–113 for the scoped token). The old 112/113 became 114/115.

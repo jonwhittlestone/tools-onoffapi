@@ -233,6 +233,38 @@ Sessions started directly from the CLI (not through the API) aren't logged. `mak
 
 ---
 
+## Automations (Home Assistant)
+
+Feature 19 adds a second entity next to machines: the Home Assistant favourites on **doylestone66** (`192.168.0.253:8123`). onoffapi calls HA from inside the LAN, so doylestone66 doesn't need Tailscale.
+
+```mermaid
+flowchart LR
+  Phone[Dashboard<br/>X-API-Key] --> T[Traefik<br/>howapped.zapto.org/onoffapi]
+  T --> O[onoffapi :8082<br/>doylestonex]
+  K[Kindle via tools-grindon<br/>X-Automations-Token] -- 127.0.0.1:8082 --> O
+  O -- "LAN, Bearer HA_TOKEN<br/>GET /api/states/{entity}<br/>POST /api/services/{domain}/{service}" --> HA[Home Assistant<br/>doylestone66:8123]
+  HA --> P1[Study Lamp<br/>Matter plug]
+  HA --> P2[Office Climate<br/>Zigbee plug]
+  HA --> S1[Office Climate 1H<br/>script]
+```
+
+| Endpoint | Does |
+|---|---|
+| `GET /automations` | Lists the allowlist with live states. If HA is down, the states are `unavailable` and the response is still 200. |
+| `POST /automations/{id}/toggle` | A switch toggles. A script starts when idle and stops while running. Returns the new state. 404 for an unknown id, 503 if HA isn't configured or can't be reached. |
+
+- **Allowlist:** `models/automation.go`. Requests name onoffapi's id, never an HA entity or service. To add one, `make ha-entities Q=<word>` finds its entity ID; add a line and redeploy.
+- **Auth:** the API key, or the scoped `X-Automations-Token` (for the Kindle). That token only opens these two endpoints.
+- **`.env` on doylestonex:**
+
+  | Key | What |
+  |---|---|
+  | `HA_URL` | `http://192.168.0.253:8123` (the IP, because mDNS isn't reliable inside the container) |
+  | `HA_TOKEN` | HA long-lived access token (HA → profile → Security), named `onoffapi` |
+  | `AUTOMATIONS_TOKEN` | optional; `openssl rand -hex 24`; also goes in tools-grindon's `.env` |
+
+- `make automations` lists them from a local server.
+
 ## Roadmap
 
 - **Feature 1** (this) — CRUD REST API, auth, tests, deployment

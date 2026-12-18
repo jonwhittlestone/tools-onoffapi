@@ -184,3 +184,8 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .machine.collapsed .card-body { display: none; }
 .card-body { margin-top: 0.5rem; }
 .machine.collapsed { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+
+/* Automations (Feature 19): Home Assistant favourites */
+.group-title { margin: 2rem 0 0; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.automation-entity { font-size: 0.8rem; color: var(--muted); font-family: ui-monospace, monospace; margin: 0; word-break: break-all; }
+.automation-btn.is-on { font-weight: 700; }

@@ -1,4 +1,4 @@
-.PHONY: run build test fmt lint clean docker-build docker-up docker-down deploy set-remote-env show-remote-env show-session-log
+.PHONY: run build test fmt lint clean docker-build docker-up docker-down deploy set-remote-env show-remote-env show-session-log automations ha-entities
 
 BINARY=bin/onoffapi
 PORT?=8080
@@ -48,6 +48,18 @@ list:
 
 get:
 	curl -s -H "X-API-Key: $(KEY)" http://localhost:$(PORT)/machines/doylestone02 | jq .
+
+# Automations (Feature 19) with their live Home Assistant states
+automations:
+	curl -s -H "X-API-Key: $(KEY)" http://localhost:$(PORT)/automations | jq .
+
+# Every HA entity ID with its name and state, read on doylestonex with the
+# token in .env (never printed): use it to find one to add to the allowlist
+# in models/automation.go. Optional filter: make ha-entities Q=office
+ha-entities:
+	@ssh doylestonex 'set -a; . /home/admin/www/tools-onoffapi/.env; set +a; curl -s -H "Authorization: Bearer $$HA_TOKEN" $$HA_URL/api/states' \
+	  | jq -r '.[] | [.entity_id, (.attributes.friendly_name // ""), .state] | @tsv' \
+	  | grep -i -- "$(Q)"
 
 ## ── Docker ─────────────────────────────────────────────────────────────────
 

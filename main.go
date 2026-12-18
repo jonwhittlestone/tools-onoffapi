@@ -44,13 +44,20 @@ func main() {
 	machineHandler := handlers.NewMachineHandler(store)
 	machineHandler.RegisterRoutes(mux)
 
+	// Home Assistant favourites on doylestone66 (Feature 19). Without
+	// HA_URL/HA_TOKEN the list renders as unavailable and toggles get 503.
+	automationHandler := handlers.NewAutomationHandlerForHA(models.NewAutomationStore(), os.Getenv("HA_URL"), os.Getenv("HA_TOKEN"))
+	automationHandler.RegisterRoutes(mux)
+
 	staticFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		log.Fatal(err)
 	}
 	mux.Handle("GET /", http.FileServer(http.FS(staticFS)))
 
-	protected := handlers.RequireAPIKey(apiKey, mux)
+	// AUTOMATIONS_TOKEN (optional) lets the Kindle dashboard list and toggle
+	// automations, and nothing else.
+	protected := handlers.RequireAuth(apiKey, os.Getenv("AUTOMATIONS_TOKEN"), mux)
 
 	port := os.Getenv("PORT")
 	if port == "" {

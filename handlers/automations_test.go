@@ -221,8 +221,9 @@ func TestToggleAutomation_ScriptStartsThenStops(t *testing.T) {
 	w := doAutomations(t, h, "POST", "/automations/office-climate-1h/toggle", withKey)
 	var got automationJSON
 	json.Unmarshal(w.Body.Bytes(), &got) //nolint:errcheck
+	// (a third call, the aircon plug off, is TestStoppingTheClimateScriptTurnsTheAirconOff)
 	want := []string{"script.turn_on script.office_climate_1h", "script.turn_off script.office_climate_1h"}
-	if len(ha.calls) != 2 || ha.calls[0] != want[0] || ha.calls[1] != want[1] {
+	if len(ha.calls) < 2 || ha.calls[0] != want[0] || ha.calls[1] != want[1] {
 		t.Errorf("calls = %v, want %v", ha.calls, want)
 	}
 	if got.State != "off" {

@@ -3364,13 +3364,21 @@ Branches: `feature/20-bulb-brightness` (onoffapi), `feat/bulb-brightness` (grind
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 116 | onoffapi | 🔴 | test: `Entity` parses brightness; list has `brightness`/`dimmable`; `POST …/brightness` 25/50/100 → `light.turn_on brightness_pct`, 400 bad percent, 422 non-light, 404, 503; settles on the new level; the scoped token opens it, nothing more | | ⬜ |
-| 117 | onoffapi | 🟢 | feat: `Entity`, `CallData`, brightness handler, middleware door | | ⬜ |
-| 118 | onoffapi | — | feat(ui): bulb card 25/50/100 row, badge `On · 50%` | | ⬜ |
-| 119 | grindon | 🔴 | test: client `SetBrightness` and `Brightness` parse; tile `ON · 50%` + `Dimmable`; strips are hits ahead of the tile; strip tap sets the level, redraws, keeps the screen open; golden | | ⬜ |
-| 120 | grindon | 🟢 | feat: strips on the bulb tile | | ⬜ |
-| 121 | both | — | deploy, live test (25 → 50 → 100 → back to the bulb's original level), PRs, merge | | ⬜ |
+| 116 | onoffapi | 🔴 | test: `Entity` parses brightness; list has `brightness`/`dimmable`; `POST …/brightness` 25/50/100 → `light.turn_on brightness_pct`, 400 bad percent, 422 non-light, 404, 503; settles on the new level; the scoped token opens it, nothing more | `bd732db` | ✅ |
+| 117 | onoffapi | 🟢 | feat: `Entity`, `CallData`, brightness handler, middleware door | `5fc0a3d` | ✅ |
+| 118 | onoffapi | — | feat(ui): bulb card 25/50/100 row, badge `On · 50%` | `b7911ae` | ✅ |
+| 119 | grindon | 🔴 | test: client `SetBrightness` and `Brightness` parse; tile `ON · 50%` + `Dimmable`; strips are hits ahead of the tile; strip tap sets the level, redraws, keeps the screen open; golden | `1e73722` (grindon) | ✅ |
+| 120 | grindon | 🟢 | feat: strips on the bulb tile | `2a3d059` (grindon) | ✅ |
+| 121 | both | — | deploy, live test (25 → 50 → 100 → back to the bulb's original level), PRs, merge | deployed 18:34, live-tested | ✅ (PRs below) |
 
 ### Log
 
 - **2026-12-18:** planned. Jon asked for mockups before building; they're in the vault at `26-onoffapi/mockups/`.
+- **2026-12-18:** Jon approved the mockups ("yes"). Built red → green straight through.
+  - **116 red** (`bd732db`) failed only to compile, on the missing `haEntity`/`Entity`/`CallData`. **117 green** (`5fc0a3d`). `-race` is clean.
+  - **118** (`b7911ae`): a local check against a fake HA at 390 px in dark mode, as in the mockup. Tapping 25% sent `light.turn_on brightness_pct=25`, the badge changed to `💡 On · 25%` and the 25% button was highlighted.
+  - **grindon 119 red** (`1e73722`), **120 green** (`2a3d059`). The first golden crowded the name and level together, so the name went near the top and the level just above the strips; checked by eye, it matches the mockup. The new goldens are `switches-bulb-levels` and `switches-bulb-off`.
+- **2026-12-18 18:34–18:37, deployed and live-tested** (backup `tv-state.json.bak-*`). The bulb started on at brightness 127 (about 50%), warm white 2702 K.
+  - The dashboard API set 25%, then 100%. A Kindle strip tap at (585,441) logged `switch living-room-bulb set to 50%`, and the tile redrew as `ON · 50%`.
+  - `study-lamp` brightness → 422.
+  - HA's history shows each update. The bulb was restored to exactly 127 at 2702 K (`brightness_pct` doesn't change the colour).

@@ -3218,8 +3218,8 @@ Branch: `feature/19-automations` (onoffapi).
 | 112 | onoffapi | 🔴 | test: `X-Automations-Token` opens `GET /automations` and `POST /automations/{id}/toggle`; a wrong token → 401; the token on `/machines`, `/network-mode` or a TV door → 401; an unset `AUTOMATIONS_TOKEN` opens nothing | `0e7d2db` | ✅ |
 | 113 | onoffapi | 🟢 | feat: `automationsDoor` in `RequireAPIKey`, `AUTOMATIONS_TOKEN` from `.env` | `960945f` | ✅ |
 | 114 | onoffapi | — | feat(ui): 🏠 Automations cards (badge, toggle, search); `make automations`, `make ha-entities`; README (endpoints, `.env` keys, diagram) | `ad17426` | ✅ |
-| 115 | onoffapi | — | deploy to doylestonex (with `AUTOMATIONS_TOKEN` generated there, never printed); smoke test: toggle Study Lamp on → off from the dashboard (phone, 390 px), start then stop OFFICE CLIMATE 1H, check that `/automations` without a key gets 401 over `howapped.zapto.org`, and check that the scoped token gets 200 on `/automations` and 401 on `/machines` | | ⬜ |
-| → | grindon | | **Kindle switches screen:** Commits 50a–52 in the Kindle project note (`26-kindle-now-next/main.md`, `## 25`), after 115 is live | | ⬜ |
+| 115 | onoffapi | — | deploy to doylestonex (with `AUTOMATIONS_TOKEN` generated there, never printed); smoke test: toggle Study Lamp on → off from the dashboard (phone, 390 px), start then stop OFFICE CLIMATE 1H, check that `/automations` without a key gets 401 over `howapped.zapto.org`, and check that the scoped token gets 200 on `/automations` and 401 on `/machines` | deployed 17:24 | ⏸ HA leg waits for the token |
+| → | grindon | | **Kindle switches screen:** Commits 50a–52 in the Kindle project note (`26-kindle-now-next/main.md`, `## 25`), after 115 is live | grindon `f2e5799`, deployed 17:26 | ✅ (tiles grey until the HA token) |
 
 ### Commit notes (key concepts)
 
@@ -3286,3 +3286,9 @@ if tok := r.Header.Get("X-Automations-Token"); tok != "" && automationsToken != 
 - **2026-12-18:** added a secondary goal: the Kindle switches screen (decisions 5–6, and Commits 112–113 for the scoped token). The old 112/113 became 114/115.
 - **2026-12-18, building (Jon: "go until completion", so no pause per commit):** the entity IDs came from HA's registry (above), because `~/ha-token` wasn't on doylestonex yet. Commits 106–114 landed red → green in order. Each red commit failed only to compile, on the missing names. `go test -race` passes on the handler fan-out.
 - **2026-12-18, UI check (114):** a local build against a fake HA (a small Python server) at 390 px in dark mode. The three cards show under 🏠 Automations with badges `💡 On` / `Idle` / `Off`. Searching "office" expanded just the two office cards, and ▶ START on Office Climate 1H called `script.turn_on`, which changed the badge to `⏱ Running` and the button to `■ STOP`. `/automations` without a key → 401.
+- **2026-12-18 17:21–17:27, Commit 115 deployed without `HA_TOKEN`** (still not at `~/ha-token`). Backups: `tv-state.json.bak-20261218-172106`, plus `.env.bak-20261218-172106` for onoffapi and grindon. `AUTOMATIONS_TOKEN` was generated on doylestonex with `openssl rand -hex 24` and written to both `.env` files without being printed. `HA_URL` was added.
+  - **Public (`howapped.zapto.org`):** `GET /automations` and `POST …/toggle` without a key → **401** (the auth gap is closed).
+  - **Local, API key:** `/automations` lists all three as `unavailable` (no HA token yet), and `/machines` → 200.
+  - **Local, scoped token:** `/automations` → **200**, `/machines` → **401**, `POST /machines/doylestone02/wake` → **401**, and toggle → **503** "home assistant is not configured".
+  - **grindon (Kindle):** the log says `switches on (onoffapi http://127.0.0.1:8082)`. A simulated tap at (672,47) logged `tap: switches`, and the rendered screen showed the three tiles, greyed (onoffapi up, HA not configured). Back (215,540) logged `switchesback`, and `state.json` has `switches.open: false`.
+  - **To finish (needs the token):** put `HA_TOKEN` in onoffapi's `.env`, re-run `make deploy` (podman reads `--env-file` only at `run`), then toggle Study Lamp on → off from the dashboard and from the Kindle, and start then stop Office Climate 1H.

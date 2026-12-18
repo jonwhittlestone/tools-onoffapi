@@ -55,7 +55,9 @@ func main() {
 	}
 	mux.Handle("GET /", http.FileServer(http.FS(staticFS)))
 
-	protected := handlers.RequireAPIKey(apiKey, mux)
+	// AUTOMATIONS_TOKEN (optional) lets the Kindle dashboard list and toggle
+	// automations, and nothing else.
+	protected := handlers.RequireAuth(apiKey, os.Getenv("AUTOMATIONS_TOKEN"), mux)
 
 	port := os.Getenv("PORT")
 	if port == "" {

@@ -3493,7 +3493,7 @@ Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `fea
 | 127 | tv-screentime | 🔴 | test: `LockScreen.parse` image-only and both; `Decide` passes the image; `LockLayout` A/B/C rectangles; an image id change means a fetch, the same id doesn't | `78b434f` | 🔴 ✅ |
 | 128 | tv-screentime | 🟢 | feat: `LockScreen.image`, `LockLayout`, `LockImageCache` | `be9a3d3` | 🟢 ✅ |
 | 129 | tv-screentime | — | feat(ui): fetch with `X-Device-Token`, draw layouts A/B, v0.7.0 | `e26f85c` | ✅ |
-| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | `6bcdac6`, `54a1383` | ✅ living room; front room still on v0.6 |
+| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | `6bcdac6`, `54a1383` | ✅ both TVs on v0.7.0 |
 
 ### Log
 
@@ -3551,3 +3551,7 @@ const pic = e.target.closest?.('.tv-picture') || (open.length === 1 ? open[0] : 
     - Then I unlocked it: idle, online, and the lock window gone.
   - **Open:** the front-room TV is still on v0.6.0. It wasn't answering (asleep or a new IP). Install with `make install DEVICE=<ip:port>` once it's back on wireless debugging.
   - **Note:** with Android TV Settings open, the screenshot doesn't include the lock: Settings hides other apps' overlays. On the Home screen it shows as normal.
+- **2026-12-23:** commit 130, part 3.
+  - **Front-room TV paired** again with Jon's code (14:48). Before installing v0.7.0 from `main` (`54a1383`) it was idle; `make install` kept its provisioning.
+  - **Live test:** a picture with a purpose drew layout A ("Shoes and bag by the door", "10 minutes until 14:58"). Then I unlocked it: idle, and the lock window gone. Screenshot: `26-onoffapi/mockups/21-live-front-room.png`.
+  - **Feature 21 is done** on both family TVs.

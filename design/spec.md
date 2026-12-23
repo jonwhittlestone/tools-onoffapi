@@ -3673,7 +3673,7 @@ Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), 
 | 136 | tv-screentime | 🔴 | test: `fitSize` (the decode target that fits the box, never upscaled) | `9c3cd07` | 🔴 ✅ |
 | 137 | tv-screentime | 🟢 | feat: `fitSize` | `82e635e` | 🟢 ✅ |
 | 138 | tv-screentime | — | feat(ui): `ImageDecoder` drawable, `AnimatedImageDrawable` looping in A/B, released on unlock; v0.8.0 | `e456d4e` | ✅ |
-| 139 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.8.0 on both TVs, live test (GIF + purpose, GIF only, still picture unchanged, offline fallback), PRs, CI green, merge | `1e79959` (fix) | 🚧 deployed; GIF + purpose ✅ on the living room; rest to do |
+| 139 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.8.0 on both TVs, live test (GIF + purpose, GIF only, still picture unchanged, offline fallback), PRs, CI green, merge | `1e79959` (fix) | ✅ both TVs on v0.8.0, live-tested |
 
 ### Risks
 
@@ -3742,3 +3742,8 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
     - Live test: a GIF only (layout B), a still picture unchanged, the offline fallback with a new GIF id (a cached id is never refetched), and a front-room check.
     - Push both branches, open PRs, wait for CI, merge, back to `main`.
     - Check Giphy's brand guidelines for the "Powered by GIPHY" wording.
+- **2026-12-23:** commit 139, part 2: the rest of the live test passed.
+  - **Front room, a GIF only, with the offline fallback:** I imported a new GIF ("tying shoelaces"), started the lock, and moved its file aside on the server. The TV got a 404, showed the ring alone, and retried. Once I put the file back, it drew layout **B** 22 s later, with the GIF animating (two captures 0.6 s apart differ).
+  - **Living room, a still picture with a purpose:** the Feature 21 JPEG still shows in layout A. The state carries no `animated` flag.
+  - **Afterwards:** both TVs were unlocked, idle and put back to sleep.
+  - **Screenshots:** `22-live-fallback.png`, `22-live-gif-B-front-room.png`, `22-live-still.png`.

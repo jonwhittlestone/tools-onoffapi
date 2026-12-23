@@ -44,15 +44,34 @@ type lockImageStore struct {
 
 func newLockImageStore(dir string) *lockImageStore { return &lockImageStore{dir: dir} }
 
-func (s *lockImageStore) path(id string) string { return filepath.Join(s.dir, id+".jpg") }
+// lockImageExts are the stored kinds: a re-encoded still, or a Giphy
+// animation stored as received (Feature 22), with what they're served as.
+var lockImageExts = map[string]string{"jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+
+// find is the stored file for id and its extension.
+func (s *lockImageStore) find(id string) (string, string, bool) {
+	if !lockImageIDPattern.MatchString(id) {
+		return "", "", false
+	}
+	for ext := range lockImageExts {
+		p := filepath.Join(s.dir, id+"."+ext)
+		if _, err := os.Stat(p); err == nil {
+			return p, ext, true
+		}
+	}
+	return "", "", false
+}
 
 // has reports whether id is a well-formed id with a stored picture.
 func (s *lockImageStore) has(id string) bool {
-	if !lockImageIDPattern.MatchString(id) {
-		return false
-	}
-	_, err := os.Stat(s.path(id))
-	return err == nil
+	_, _, ok := s.find(id)
+	return ok
+}
+
+// animated reports whether id is a stored GIF or WebP.
+func (s *lockImageStore) animated(id string) bool {
+	_, ext, ok := s.find(id)
+	return ok && ext != "jpg"
 }
 
 // put decodes src, scales it to fit lockImageMaxSide (never up) and stores it
@@ -70,7 +89,13 @@ func (s *lockImageStore) put(src image.Image) (string, error) {
 	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(buf.Bytes())
+	return s.write(buf.Bytes(), "jpg")
+}
+
+// write stores b as <id>.<ext>, the id from the bytes: the same file gets the
+// same id.
+func (s *lockImageStore) write(b []byte, ext string) (string, error) {
+	sum := sha256.Sum256(b)
 	id := hex.EncodeToString(sum[:8])
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return "", err
@@ -80,14 +105,14 @@ func (s *lockImageStore) put(src image.Image) (string, error) {
 		return "", err
 	}
 	defer os.Remove(tmp.Name()) // a no-op once renamed
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
+	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
 		return "", err
 	}
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	return id, os.Rename(tmp.Name(), s.path(id)) // whole file or nothing
+	return id, os.Rename(tmp.Name(), filepath.Join(s.dir, id+"."+ext)) // whole file or nothing
 }
 
 // sweep deletes pictures that aren't in keep and are over an hour old. The
@@ -102,12 +127,12 @@ func (s *lockImageStore) sweep(now time.Time, keep ...string) {
 		kept[id] = true
 	}
 	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".jpg")
-		if !ok || !lockImageIDPattern.MatchString(id) || kept[id] {
+		id, ext, ok := strings.Cut(e.Name(), ".")
+		if !ok || lockImageExts[ext] == "" || !lockImageIDPattern.MatchString(id) || kept[id] {
 			continue
 		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(now.Add(-lockImageKeepFor)) {
-			os.Remove(s.path(id)) //nolint:errcheck
+			os.Remove(filepath.Join(s.dir, e.Name())) //nolint:errcheck
 		}
 	}
 }
@@ -133,6 +158,10 @@ func (h *MachineHandler) uploadLockImage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mt == "application/json" { // {"giphy": id}, Feature 22
+		h.importGiphy(w, r)
+		return
+	}
 	if !lockImageTypes[mt] {
 		writeError(w, http.StatusUnsupportedMediaType, "send the image itself as image/jpeg, image/png or image/webp")
 		return
@@ -170,17 +199,17 @@ func (h *MachineHandler) getLockImage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Device-Token") != "" && !h.deviceAuthed(w, r, m) {
 		return
 	}
-	id := r.PathValue("img")
-	if !h.lockImages.has(id) {
+	path, ext, ok := h.lockImages.find(r.PathValue("img"))
+	if !ok {
 		writeError(w, http.StatusNotFound, "no such picture")
 		return
 	}
-	b, err := os.ReadFile(h.lockImages.path(id))
+	b, err := os.ReadFile(path)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "no such picture")
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", lockImageExts[ext])
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.WriteHeader(http.StatusOK)
 	w.Write(b) //nolint:errcheck

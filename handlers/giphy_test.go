@@ -29,9 +29,10 @@ const giphyID = "xT9IgG50Fb7Mi0prBC"
 // fakeGiphy stands in for api.giphy.com and its media hosts. Every request
 // the client makes goes through RoundTrip, so nothing leaves the machine.
 type fakeGiphy struct {
-	gifs  map[string]string // giphy id → the "images" JSON object
-	media map[string][]byte // host+path → file
-	asked []string          // every URL requested
+	gifs      map[string]string // giphy id → the "images" JSON object
+	media     map[string][]byte // host+path → file
+	redirects map[string]string // host+path → Location
+	asked     []string          // every URL requested
 }
 
 func (f *fakeGiphy) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -45,6 +46,11 @@ func (f *fakeGiphy) RoundTrip(r *http.Request) (*http.Response, error) {
 			return reply(404, []byte(`{"data":[],"meta":{"status":404}}`))
 		}
 		return reply(200, []byte(`{"data":{"id":"x","images":`+images+`},"meta":{"status":200}}`))
+	}
+	if loc, ok := f.redirects[r.URL.Host+r.URL.Path]; ok {
+		res, _ := reply(http.StatusFound, nil)
+		res.Header.Set("Location", loc)
+		return res, nil
 	}
 	if b, ok := f.media[r.URL.Host+r.URL.Path]; ok {
 		return reply(200, b)
@@ -237,6 +243,9 @@ func TestGiphy_ImportRefusals(t *testing.T) {
 	lookalike := allThree(t)
 	lookalike.gifs[giphyID] = strings.Replace(lookalike.gifs[giphyID], "https://"+originalWebP, "https://media1.giphy.com.evil.example/x.webp", 1)
 
+	redirected := allThree(t)
+	redirected.redirects = map[string]string{originalWebP: "https://169.254.169.254/latest/meta-data"}
+
 	cases := []struct {
 		name string
 		f    *fakeGiphy
@@ -252,6 +261,7 @@ func TestGiphy_ImportRefusals(t *testing.T) {
 		{"plain http", plainHTTP, `{"giphy":"` + giphyID + `"}`, http.StatusBadGateway},
 		{"a lookalike host", lookalike, `{"giphy":"` + giphyID + `"}`, http.StatusBadGateway},
 		{"the file isn't a GIF or WebP", notAnImage, `{"giphy":"` + giphyID + `"}`, http.StatusBadGateway},
+		{"Giphy redirects off Giphy", redirected, `{"giphy":"` + giphyID + `"}`, http.StatusBadGateway},
 	}
 	for _, c := range cases {
 		_, mux := newGiphyHandler(t, c.f)
@@ -312,4 +322,3 @@ func TestGiphy_TheSweepTakesGIFsToo(t *testing.T) {
 
 // chtimes sets a stored file's time, as age does for a .jpg.
 func chtimes(path string, t time.Time) error { return os.Chtimes(path, t, t) }
-

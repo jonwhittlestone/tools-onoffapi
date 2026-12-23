@@ -190,6 +190,7 @@ func (h *MachineHandler) startTV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid lock_screen: that picture isn't uploaded (or was cleared away)")
 		return
 	}
+	ls.Animated = ls.Image != "" && h.lockImages.animated(ls.Image) // the stored file says, not the dashboard
 	now := h.now()
 	h.sessionLog.finish(m.ID, "", now) // a replaced countdown ends here
 	h.tvStore.startWith(m.ID, time.Duration(secs)*time.Second, ls, show, now)

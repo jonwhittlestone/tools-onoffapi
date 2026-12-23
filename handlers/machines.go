@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/jonwhittlestone/tools-onoffapi/models"
@@ -32,6 +33,7 @@ func NewMachineHandler(store *models.Store) *MachineHandler {
 		now:             time.Now,
 		networkMode:     models.NewNetworkModeStore(),
 		lockImages:      newLockImageStore("/app/data/lock-images"),
+		giphy:           newGiphyClient(os.Getenv("GIPHY_API_KEY")),
 	}
 }
 
@@ -68,6 +70,7 @@ func (h *MachineHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /machines/{id}/volume", h.getVolume)
 	mux.HandleFunc("POST /machines/{id}/volume", h.setVolume)
 	mux.HandleFunc("POST /machines/{id}/mute", h.setMute)
+	mux.HandleFunc("GET /giphy/key", h.giphyKey)
 	mux.HandleFunc("GET /network-mode", h.getNetworkMode)
 	mux.HandleFunc("POST /network-mode", h.setNetworkMode)
 }

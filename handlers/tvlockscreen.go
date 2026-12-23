@@ -17,6 +17,9 @@ type tvLockScreen struct {
 	Image   string `json:"image,omitempty"`   // a lock-image id (Feature 21), with or instead of the purpose
 	// Animated is set by the server from the stored file (Feature 22): a GIF or WebP from Giphy.
 	Animated bool `json:"animated,omitempty"`
+	// Then is what happens at zero (Feature 23): "" or "lock" stays locked; "unlock" unlocks the TV.
+	// Stub: Feature 23 commit 141 validates it.
+	Then string `json:"then,omitempty"`
 }
 
 const tvLockPurposeMax = 60

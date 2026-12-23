@@ -3487,9 +3487,9 @@ Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `fea
 |---|------|-----|--------|-----|--------|
 | 122 | onoffapi | 🔴 | test: countdown needs purpose **or** image (neither → 400 on `start`); bad or unknown image id → 400; a block with an image → 400; upload 201 + id, the same picture → the same id, 415/413/400; stored JPEG ≤ 1280 px with no EXIF; GET serves it to the device token (and nothing else new opens to it); the sweep keeps the current and the under-1-hour images | `8ac8c75` | 🔴 ✅ |
 | 123 | onoffapi | 🟢 | feat: `Image` on the lock screen, upload/fetch handlers, device door, sweep (`golang.org/x/image` for `draw` and webp) | `1c6ae1a` | 🟢 ✅ |
-| 124 | onoffapi | 🔴 | test(js): `imageFromClipboard` (randoread's 7 cases) and `lockScreenProblem(ls)` → "Give the countdown a purpose or a picture." or `null`; `node --test`, new `make test-js` | | |
-| 125 | onoffapi | 🟢 | feat(js): `static/clipboard-image.js`, `lockScreenProblem` | | |
-| 126 | onoffapi | — | feat(ui): paste area, 📎, thumbnail ✕, shrink + upload, red validation, preview A/B, "🖼 picture" labels (Playwright check at 390 px, as in the mock-up) | | |
+| 124 | onoffapi | 🔴 | test(js): `imageFromClipboard` (randoread's 7 cases) and `lockScreenProblem(ls)` → "Give the countdown a purpose or a picture." or `null`; `node --test`, new `make test-js` | `65a8315` | 🔴 ✅ |
+| 125 | onoffapi | 🟢 | feat(js): `static/clipboard-image.js`, `lockScreenProblem` | `f1b9f41` | 🟢 ✅ |
+| 126 | onoffapi | — | feat(ui): paste area, 📎, thumbnail ✕, shrink + upload, red validation, preview A/B, "🖼 picture" labels (Playwright check at 390 px, as in the mock-up) | `511442e` | ✅ |
 | 127 | tv-screentime | 🔴 | test: `LockScreen.parse` image-only and both; `Decide` passes the image; `LockLayout` A/B/C rectangles; an image id change means a fetch, the same id doesn't | | |
 | 128 | tv-screentime | 🟢 | feat: `LockScreen.image`, `LockLayout`, `LockImageCache` | | |
 | 129 | tv-screentime | — | feat(ui): fetch with `X-Device-Token`, draw layouts A/B, v0.7.0 | | |
@@ -3511,4 +3511,17 @@ tvLockImagePath = regexp.MustCompile(`^/machines/[^/]+/tv/lock-images/[0-9a-f]{1
 
 // Read one byte past the limit: if it arrives, the body is too big (413).
 body, _ := io.ReadAll(io.LimitReader(r.Body, lockImageMaxBytes+1))
+```
+- **2026-12-23:** commits 124–126 (`65a8315` 🔴, `f1b9f41` 🟢, `511442e`).
+  - **JS tests:** `static/clipboard-image.js` and its 7 tests are copied from randoread. `static/lock-image.js` adds `lockScreenProblem` and `lockLabel`. `make test` now runs `test-go` and then `test-js` (`node --test`, no npm), and CI runs `make test-js` on Node 22. `test/js/load.js` runs a static script in a `vm` sandbox; randoread's fake DOM isn't needed for pure functions.
+  - **UI decisions:** blocks get no Picture box, because blocks refuse pictures. The paste goes to the box being pasted into, or else to the one countdown box on show. With two TV cards open and the paste outside both, nothing happens. On a phone, long-pressing the box offers Paste because the box is `contenteditable`. Typing and dropping into it are blocked, so only a pasted image gets in. The preview draws the picture from a `blob:` URL of the shrunk copy, so it needs no API key.
+  - **Checked** in headless Chromium at 390 px against a local container (`podman build`, which also proved the Dockerfile builds with `golang.org/x/image`):
+    - With neither a purpose nor a picture: "Give the countdown a purpose or a picture." and 2 red outlines.
+    - A paste on the page body: 1180 × 560, 79 KB, an id, and the outlines cleared.
+    - Preview A and B are drawn correctly.
+    - Start with a picture only: "then ⏳ 🖼 picture, 30 min", with no page errors.
+
+```js
+// A pasted image goes to the box being pasted into, else the one on show.
+const pic = e.target.closest?.('.tv-picture') || (open.length === 1 ? open[0] : null);
 ```

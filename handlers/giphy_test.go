@@ -328,3 +328,24 @@ func TestGiphy_TheSweepTakesGIFsToo(t *testing.T) {
 
 // chtimes sets a stored file's time, as age does for a .jpg.
 func chtimes(path string, t time.Time) error { return os.Chtimes(path, t, t) }
+
+// failingGiphy fails every request the way a TLS or network error does: Go's
+// *url.Error, whose text includes the URL, api_key and all.
+type failingGiphy struct{}
+
+func (failingGiphy) RoundTrip(r *http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("tls: failed to verify certificate: x509: certificate signed by unknown authority")
+}
+
+// The key must never come back in an error reply, nor anything of the URL.
+func TestGiphy_AnErrorNeverRepeatsTheKey(t *testing.T) {
+	h, mux, _ := newPictureHandler(t, london(2026, 12, 23, 17, 0))
+	h.giphy = newGiphyClientWith("test-giphy-key", failingGiphy{})
+	w, _ := importGiphy(t, mux, `{"giphy":"`+giphyID+`"}`)
+	if w.Code != http.StatusBadGateway {
+		t.Errorf("Giphy unreachable: want 502, got %d", w.Code)
+	}
+	if body := w.Body.String(); strings.Contains(body, "test-giphy-key") || strings.Contains(body, "api_key") || strings.Contains(body, "api.giphy.com") {
+		t.Errorf("the error reply gives away the request: %s", body)
+	}
+}

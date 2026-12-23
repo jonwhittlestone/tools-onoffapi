@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image/gif"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -103,7 +104,7 @@ func (c *giphyClient) images(id string) (map[string]giphyRendition, error) {
 	q := url.Values{"api_key": {c.key}, "rating": {giphyRating}}
 	res, err := c.http.Get(giphyAPI + id + "?" + q.Encode())
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errGiphyUpstream, err)
+		return nil, fmt.Errorf("%w: %v", errGiphyUpstream, withoutURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
@@ -145,6 +146,16 @@ func pickRendition(images map[string]giphyRendition) (string, error) {
 	return "", errGiphyTooBig
 }
 
+// withoutURL is err without the URL that Go's *url.Error puts in its text:
+// the lookup's URL carries the api_key.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
 // giphyHost reports whether u is https on giphy.com or one of its subdomains.
 // Giphy said where the file is, but nothing else is ever fetched.
 func giphyHost(u *url.URL) bool {
@@ -159,7 +170,7 @@ func (c *giphyClient) download(raw string) ([]byte, error) {
 	}
 	res, err := c.http.Get(u.String())
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errGiphyUpstream, err)
+		return nil, fmt.Errorf("%w: %v", errGiphyUpstream, withoutURL(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -243,7 +254,8 @@ func (h *MachineHandler) importGiphy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	case err != nil:
-		writeError(w, http.StatusBadGateway, err.Error())
+		log.Printf("giphy %s: %v", req.Giphy, err) // the detail stays in the server log
+		writeError(w, http.StatusBadGateway, "Giphy couldn't be reached, or sent something we can't use")
 		return
 	}
 	id, err := h.lockImages.write(b, ext)

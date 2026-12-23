@@ -37,3 +37,11 @@ jobs:
           # Tests don't start the real server so API_KEY is not needed,
           # but set a dummy value so any env reads don't panic
           API_KEY: ci-test-key
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run JavaScript tests
+        run: make test-js

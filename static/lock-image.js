@@ -26,6 +26,12 @@
     return "⏳ " + (ls.image ? (animated ? "🎞 " : "🖼 ") : "") + words;
   }
 
+  // Feature 23: stub until commit 145.
+  function thenLabel(ls) {
+    return undefined;
+  }
+
+  window.thenLabel = thenLabel;
   window.lockScreenProblem = lockScreenProblem;
   window.lockLabel = lockLabel;
 })();

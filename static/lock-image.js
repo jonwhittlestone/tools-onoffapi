@@ -32,6 +32,12 @@
     return ls && ls.kind === "countdown" && ls.then === "unlock" ? ", then 🔓" : "";
   }
 
+  // Feature 24: stub until commit 150.
+  function previewFrame(secsLeft, minutes) {
+    return {};
+  }
+
+  window.previewFrame = previewFrame;
   window.thenLabel = thenLabel;
   window.lockScreenProblem = lockScreenProblem;
   window.lockLabel = lockLabel;

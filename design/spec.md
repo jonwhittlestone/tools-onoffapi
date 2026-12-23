@@ -3667,9 +3667,9 @@ Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), 
 |---|------|-----|--------|-----|--------|
 | 131 | onoffapi | 🔴 | test: `GET /giphy/key` (200 with the key, 404 without, closed to the device token); import `{"giphy":id}` against a fake Giphy: picks `original.webp` ≤ 5 MB, else `downsized_medium`, else `fixed_height.webp`, else 422; rating `g` sent; a bad id → 400; a non-giphy host in the reply → refused; not GIF/WebP → 400; same GIF → same id; GET serves `image/gif`/`image/webp`; state says `animated`; the sweep removes `.gif`/`.webp` too | `ae88335` | 🔴 ✅ |
 | 132 | onoffapi | 🟢 | feat: `giphyClient`, the JSON import, multi-extension store, `animated` | `92aea36` | 🟢 ✅ |
-| 133 | onoffapi | 🔴 | test(js): `giphyTiles(json)` (id, WebP preview, title; skips any without `fixed_width.webp`), `lockLabel` with 🎞 | | |
-| 134 | onoffapi | 🟢 | feat(js): `static/giphy.js` | | |
-| 135 | onoffapi | — | feat(ui): 🔍 GIPHY panel, grid, "Powered by GIPHY", choose → thumbnail, preview A/B animated (Playwright at 390 px with Giphy stubbed by `page.route`) | | |
+| 133 | onoffapi | 🔴 | test(js): `giphyTiles(json)` (id, WebP preview, title; skips any without `fixed_width.webp`), `lockLabel` with 🎞 | `3662888` | 🔴 ✅ |
+| 134 | onoffapi | 🟢 | feat(js): `static/giphy.js` | `42d02cb` | 🟢 ✅ |
+| 135 | onoffapi | — | feat(ui): 🔍 GIPHY panel, grid, "Powered by GIPHY", choose → thumbnail, preview A/B animated (Playwright at 390 px with Giphy stubbed by `page.route`) | `e23911e` | ✅ |
 | 136 | tv-screentime | 🔴 | test: `fitSize` (the decode target that fits the box, never upscaled) | | |
 | 137 | tv-screentime | 🟢 | feat: `fitSize` | | |
 | 138 | tv-screentime | — | feat(ui): `ImageDecoder` drawable, `AnimatedImageDrawable` looping in A/B, released on unlock; v0.8.0 | | |
@@ -3709,3 +3709,16 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	return nil
 },
 ```
+- **2026-12-23:** commits 133–135 (`3662888` 🔴, `42d02cb` 🟢, `e23911e`).
+  - **JS tests:** `giphyTiles` also skips previews that aren't on Giphy's https hosts, and ids that aren't letters and digits. `giphySearchURL` cuts the search words to Giphy's 50 characters.
+  - **Two fixes to the test harness:**
+    - The `vm` sandbox has no `URL` or `URLSearchParams`, so `load.js` now passes them in.
+    - Arrays made inside the sandbox have the sandbox's own `Array.prototype`, so `deepStrictEqual` rejected equal ones. `plain()` copies them out first.
+  - **A bug the browser check caught:** the new `/giphy` guard in `RequireAuth` also caught the static `/giphy.js`, so the script got 401 and never loaded. The guard is now `/giphy/`, with a test that `/giphy.js` stays open.
+  - **The key is fetched once, as the machine list loads,** not when the panel first opens as planned: the 🔍 GIPHY button can only be hidden if the dashboard already knows there's no key.
+  - **Checked** in headless Chromium at 390 px against a local container (`GIPHY_API_KEY=dummy-key`). Giphy and the import POST were stubbed, and a real 8-frame GIF was placed in `lock-images/`:
+    - The 🔍 GIPHY button shows, and a search for "shoes" gives 6 tiles with "Powered by GIPHY".
+    - Choosing one sends `{"giphy":"abc0"}`, closes the panel, and the thumbnail reads "GIF · from GIPHY".
+    - Start with no purpose gives "then ⏳ 🎞 GIF, 30 min". The search asked `rating=g&limit=24`, and there were no page errors.
+  - **Preview:** Playwright's page-level stub didn't reach the preview's new tab, so I checked the SVG preview separately with a real public Giphy URL. It draws the GIF in layout B's box.
+  - **The one 500 in the console** is `doylestone440/volume` on a local server with no SSH, and is unrelated.

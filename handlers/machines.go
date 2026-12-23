@@ -56,6 +56,8 @@ func (h *MachineHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /machines/{id}/tv/lock", h.lockTV)
 	mux.HandleFunc("POST /machines/{id}/tv/unlock", h.unlockTV)
 	mux.HandleFunc("POST /machines/{id}/tv/code-unlock", h.codeUnlockTV)
+	mux.HandleFunc("POST /machines/{id}/tv/lock-images", h.uploadLockImage)
+	mux.HandleFunc("GET /machines/{id}/tv/lock-images/{img}", h.getLockImage)
 	mux.HandleFunc("POST /machines/{id}/tv/blocks", h.addTVBlock)
 	mux.HandleFunc("PUT /machines/{id}/tv/blocks/{bid}", h.updateTVBlock)
 	mux.HandleFunc("DELETE /machines/{id}/tv/blocks/{bid}", h.deleteTVBlock)

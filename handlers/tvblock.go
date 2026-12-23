@@ -48,6 +48,9 @@ func (b tvBlock) validate() error {
 		return fmt.Errorf("lead %q is not off, whole or last_quarter", b.Lead)
 	}
 	if b.LockScreen != nil {
+		if b.LockScreen.Image != "" {
+			return fmt.Errorf("a scheduled block can't show a picture, only a one-off countdown can")
+		}
 		return b.LockScreen.validate()
 	}
 	return nil

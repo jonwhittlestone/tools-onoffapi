@@ -310,7 +310,7 @@ func TestLockImage_SweepKeepsTheCurrentAndTheNew(t *testing.T) {
 	age(t, h, old, 2*time.Hour, now)
 	age(t, h, fresh, 10*time.Minute, now)
 
-	h.lockImages.sweep(current, now)
+	h.lockImages.sweep(now, current)
 
 	for id, want := range map[string]int{current: 200, fresh: 200, old: 404} {
 		if w := fetch(t, mux, id, nil); w.Code != want {

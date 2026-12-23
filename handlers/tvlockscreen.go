@@ -11,7 +11,7 @@ import (
 // for school" for 30 minutes with voice cues. Sessions and blocks each carry one.
 type tvLockScreen struct {
 	Kind    string `json:"kind"`              // "default" | "countdown"; "" reads as default
-	Purpose string `json:"purpose,omitempty"` // shown on the lock, 1–60 characters
+	Purpose string `json:"purpose,omitempty"` // shown on the lock, up to 60 characters; needed without a picture
 	Minutes int    `json:"minutes,omitempty"` // 10, 30 or 60: the dashboard's chips
 	Audio   bool   `json:"audio,omitempty"`   // voice cues and the soundscape
 	Image   string `json:"image,omitempty"`   // a lock-image id (Feature 21), with or instead of the purpose
@@ -28,8 +28,11 @@ func (ls tvLockScreen) validate() error {
 		return fmt.Errorf("lock screen kind %q is not default or countdown", ls.Kind)
 	}
 	p := strings.TrimSpace(ls.Purpose)
-	if p == "" {
-		return fmt.Errorf("a countdown lock needs a purpose")
+	if p == "" && ls.Image == "" {
+		return fmt.Errorf("a countdown lock needs a purpose or a picture")
+	}
+	if ls.Image != "" && !lockImageIDPattern.MatchString(ls.Image) {
+		return fmt.Errorf("picture %q is not a lock-image id", ls.Image)
 	}
 	if utf8.RuneCountInString(p) > tvLockPurposeMax {
 		return fmt.Errorf("purpose is longer than %d characters", tvLockPurposeMax)

@@ -3490,10 +3490,10 @@ Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `fea
 | 124 | onoffapi | 🔴 | test(js): `imageFromClipboard` (randoread's 7 cases) and `lockScreenProblem(ls)` → "Give the countdown a purpose or a picture." or `null`; `node --test`, new `make test-js` | `65a8315` | 🔴 ✅ |
 | 125 | onoffapi | 🟢 | feat(js): `static/clipboard-image.js`, `lockScreenProblem` | `f1b9f41` | 🟢 ✅ |
 | 126 | onoffapi | — | feat(ui): paste area, 📎, thumbnail ✕, shrink + upload, red validation, preview A/B, "🖼 picture" labels (Playwright check at 390 px, as in the mock-up) | `511442e` | ✅ |
-| 127 | tv-screentime | 🔴 | test: `LockScreen.parse` image-only and both; `Decide` passes the image; `LockLayout` A/B/C rectangles; an image id change means a fetch, the same id doesn't | | |
-| 128 | tv-screentime | 🟢 | feat: `LockScreen.image`, `LockLayout`, `LockImageCache` | | |
-| 129 | tv-screentime | — | feat(ui): fetch with `X-Device-Token`, draw layouts A/B, v0.7.0 | | |
-| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | | |
+| 127 | tv-screentime | 🔴 | test: `LockScreen.parse` image-only and both; `Decide` passes the image; `LockLayout` A/B/C rectangles; an image id change means a fetch, the same id doesn't | `78b434f` | 🔴 ✅ |
+| 128 | tv-screentime | 🟢 | feat: `LockScreen.image`, `LockLayout`, `LockImageCache` | `be9a3d3` | 🟢 ✅ |
+| 129 | tv-screentime | — | feat(ui): fetch with `X-Device-Token`, draw layouts A/B, v0.7.0 | `e26f85c` | ✅ |
+| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | — | 🚧 server deployed and smoke-tested; TVs waiting on wireless debugging |
 
 ### Log
 
@@ -3525,3 +3525,18 @@ body, _ := io.ReadAll(io.LimitReader(r.Body, lockImageMaxBytes+1))
 // A pasted image goes to the box being pasted into, else the one on show.
 const pic = e.target.closest?.('.tv-picture') || (open.length === 1 ? open[0] : null);
 ```
+- **2026-12-23:** tools-tv-screentime commits 127–129 on `feature/v0.7-lock-image` (`78b434f` 🔴 with 8 of 11 failing; `be9a3d3` 🟢; `e26f85c` v0.7.0, 117 tests green, debug APK built).
+  - **`LockLayout` uses its own `Box`/`Spot`**, not `RectF`/`PointF`: android.graphics is only a stub in JVM tests. The A/B tests compare to 0.01 px, because `0.06f * 1920` isn't exactly `115.2f`.
+  - **`LockImageCache` moved to 129**, as it's Android IO (`filesDir`, `HttpURLConnection`). The testable part, `LockImages.url`/`needsFetch`, stayed pure in 128.
+  - **A picture id from the server is ignored unless it's 16 hex characters**, because it becomes a URL path and a file name.
+  - **Until the picture arrives, or if the TV is offline,** the view draws layout C and retries every 10 s.
+- **2026-12-23:** commit 130, part 1.
+  - **Backed up** `tv-state.json` to `tv-state.json.bak-2026-12-23-f21`, then ran `make deploy`; the deploy is healthy.
+  - **Smoke test on doylestonex**, with tokens read from `.env` and not printed:
+    - Upload of a 1600×900 PNG → 201, and the GET returns a 1280×720 `image/jpeg`.
+    - Fetching with the device token → 200, also through Traefik at the public URL. With no credentials → 401.
+    - A device-token POST → 401, and `text/plain` → 415.
+    - A start with neither a purpose nor a picture → 400 "…needs a purpose or a picture". An unknown id → 400.
+    - `lock-images/` is created in `/home/admin/onoffapi-data`.
+  - **No session was started** on a family TV. The TVs aren't reachable over adb (wireless debugging is off), so v0.7.0 isn't installed yet.
+  - **v0.6 stays safe meanwhile:** it reads a picture-only countdown as the plain lock, so the TV still locks.

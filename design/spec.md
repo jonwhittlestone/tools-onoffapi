@@ -3385,3 +3385,116 @@ Branches: `feature/20-bulb-brightness` (onoffapi), `feat/bulb-brightness` (grind
 - **2026-12-18 18:43, levels changed to 10 / 50 / 100** (Jon: "can you change 25% to 10%"). The API already took any 1–100, so only the buttons changed: dashboard `brightnessLevels` (`5b67502`) and grindon `view.BrightLevels`, red `b68aae1` → green `059e47b`.
   - Deployed. A live Kindle tap on the 10% strip logged `set to 10%`; HA reported brightness 26, and the tile showed `ON · 10%` with the 10% strip black.
   - The bulb was restored to its pre-test brightness of 63 at 2702 K.
+
+## Feature 21 — A picture on the TV's countdown lock (planned 2026-12-23)
+
+> For the TV screentime countdown there is the option to enter Purpose (shown on the TV), a text message. As an alternative memory aid, it would be good to be able to show an image of a significant size on the screen, uploaded from the onoffapi web interface. For good UX and simplicity we should be able to paste an image. Reuse the pattern from randoread's daily note page.
+
+The same feature is planned for TV Countdown in the vault design doc (`26-tv-countdown/main.md`, Feature H). This plan covers onoffapi and the family TVs' app (`tools-tv-screentime`).
+
+### Environment audit (2026-12-23)
+
+- **Purpose today:** `tvLockScreen{Kind, Purpose, Minutes, Audio}` (`handlers/tvlockscreen.go`, Feature 15). A countdown needs a purpose (1–60 characters). It rides on `POST /machines/{id}/tv/start` and on blocks. The TV receives it in `lock_screen` on its 2-second `GET /machines/{id}/tv/state` poll, sent with `X-Device-Token`, and `CountdownLockView.kt` draws it above the ring. The voices don't read the purpose, so an empty purpose is safe for audio.
+- **Storage:** state is `/app/data/tv-state.json`, with `/home/admin/onoffapi-data` mounted at `/app/data` on doylestonex. Images go next to it in `/app/data/lock-images/`.
+- **Auth:** the dashboard uses the API key. A TV's device token opens exactly two doors (`deviceDoor` in `handlers/middleware.go`): `GET …/tv/state` and `POST …/tv/code-unlock`.
+- **Preview:** `tvPreview()` draws the lock as an SVG (`tvLockSVG`) in a new tab.
+- **Precedent for paste:** tools-randoread `static/clipboard-image.js`, `window.imageFromClipboard(clipboardData)` (randoread main doc 05.08, PR #44). It returns the first `image/*` `File` from `clipboardData.files` or `items`, else `null`. It's used by a `document` paste listener that shares `attachImage(file)` with a 📎 file picker, and it's unit-tested with `node --test`.
+
+### Decisions (Jon, 2026-12-23)
+
+1. **Image and/or text.** A countdown needs **a purpose, a picture, or both**. With neither, the dashboard refuses to start ("Give the countdown a purpose or a picture.", both fields outlined red), and the server also returns **400**, so nothing is saved.
+2. **The ring and time stay visible.** Layout **A** (picture and purpose): the picture on the left, about 65% of the screen height, the purpose as a caption under it, and the ring, minutes and "until HH:MM" on the right. Layout **B** (picture only): the same without the caption, with a taller picture. Layout **C** (purpose only): unchanged. At zero, "Time's up" replaces the minutes and the picture stays.
+3. **One-off countdowns only, not scheduled blocks.** A block's `lock_screen` with an image gets 400.
+4. **Mock-ups approved:** `26-onoffapi/mockups/21-tv-lock-image.png` and `21-dashboard-lock-image.png` in the vault.
+
+### Shape
+
+- **Dashboard:** in the countdown fields, under Purpose (now "optional with a picture"):
+  - A paste area: "**Paste an image** (Ctrl/⌘+V or long-press → Paste) or **📎 choose one**".
+  - Pasting anywhere on the page while a countdown's fields are open attaches the image. A text-only paste is left alone.
+  - Then a thumbnail with its size and **✕** to remove it.
+  - The browser shrinks the image to fit 1280 × 1280 (canvas → JPEG, quality 0.85) before uploading it.
+  - "What the TV will show ↗" draws layout A or B.
+  - Labels with no purpose read "🖼 picture", e.g. `then ⏳ 🖼 picture, 10 min`.
+- **Upload:** `POST /machines/{id}/tv/lock-images`, API key, raw body with `Content-Type: image/jpeg|png|webp`, up to 5 MB.
+  - The server **decodes, scales to fit 1280 × 1280 and re-encodes as JPEG**. This also strips EXIF data, including location.
+  - It stores `lock-images/<id>.jpg` and replies `201 {"image":"<id>"}`. The `<id>` is the first 16 hex characters of the SHA-256 of the stored bytes, so the same picture gets the same id.
+  - Errors: 415 for another content type, 413 over 5 MB, 400 if the image won't decode.
+- **Lock screen:** `tvLockScreen` gains `Image string \`json:"image,omitempty"\``. Validation:
+  - A countdown needs a purpose or an image.
+  - An image id must match `^[0-9a-f]{16}$` and exist on disk.
+  - Blocks refuse an image.
+- **Fetch:** `GET /machines/{id}/tv/lock-images/{img}` serves `image/jpeg` with `Cache-Control: private, max-age=31536000, immutable`.
+  - It's open to the API key (for the preview) and to the **device token**: `deviceDoor` gains this one GET.
+- **Clean-up:** after each `start`, `lock` or `unlock`, delete images that aren't the current session's `lock_screen.image` (running or locked) and are older than 1 hour. The hour lets a just-uploaded picture survive until Start is pressed.
+- **TV app (`tools-tv-screentime`, v0.7.0):**
+  - `LockScreen.parse` accepts an image-only countdown.
+  - `Screen.CountdownLock` gains `image: String?`.
+  - When the image id changes, `TvService` downloads it once with `X-Device-Token` and keeps only the current file in `filesDir/lock-image/`. It decodes it with `inSampleSize` to fit the screen.
+  - A pure `LockLayout.of(w, h, hasImage, hasPurpose)` returns the rectangles for A, B or C. `CountdownLockView` draws from them.
+  - If the image can't be fetched (offline), the TV shows layout C with the purpose, or the ring alone, and retries on the next poll. Being offline never unlocks it.
+
+```go
+// handlers/tvlockscreen.go: at least one of the two.
+if p == "" && ls.Image == "" {
+	return fmt.Errorf("a countdown lock needs a purpose or a picture")
+}
+
+// handlers/tvlockimage.go: decode whatever came in, re-encode as JPEG.
+// Only pixels survive the round trip, so EXIF data (location, camera) is gone.
+src, _, err := image.Decode(io.LimitReader(r.Body, 5<<20))
+dst := image.NewRGBA(fit(src.Bounds(), 1280))
+draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
+jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85})
+id := hex.EncodeToString(sha256Sum(buf.Bytes())[:8]) // same picture → same id
+```
+
+```js
+// static/clipboard-image.js: copied from tools-randoread (05.08), tests and all.
+document.addEventListener('paste', e => {
+  const box = openCountdownFields();                 // null unless a countdown's fields are open
+  const file = box && imageFromClipboard(e.clipboardData);
+  if (!file) return;                                 // text → normal paste
+  e.preventDefault();
+  attachLockImage(box, file);                        // the same path as 📎
+});
+
+// Shrink in the browser before uploading: less to send from a phone.
+const bmp = await createImageBitmap(file);
+const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+canvas.width = bmp.width * k; canvas.height = bmp.height * k;
+canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+canvas.toBlob(b => upload(b), 'image/jpeg', 0.85);
+```
+
+```kotlin
+// core/LockLayout.kt: pure, so the three layouts are unit-tested without a screen.
+fun of(w: Float, h: Float, hasImage: Boolean, hasPurpose: Boolean): LockLayout =
+    if (!hasImage) centred(w, h)                       // C: today's layout
+    else LockLayout(
+        image = RectF(0.06f * w, 0.09f * h, 0.52f * w, if (hasPurpose) 0.74f * h else 0.91f * h),
+        caption = if (hasPurpose) PointF(0.29f * w, 0.82f * h) else null,
+        ringCentre = PointF(0.75f * w, 0.5f * h), ringRadius = 0.33f * h)
+```
+
+**Key concept: why the browser *and* the server shrink the image.** The browser shrinks it so a 12 MP phone photo isn't uploaded over mobile data. The server re-encodes it anyway, because it can't trust what it's sent. That fixes the size the TV downloads and strips metadata.
+
+### Commit plan tracker
+
+Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `feature/v0.7-lock-image` (tools-tv-screentime).
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 122 | onoffapi | 🔴 | test: countdown needs purpose **or** image (neither → 400 on `start`); bad or unknown image id → 400; a block with an image → 400; upload 201 + id, the same picture → the same id, 415/413/400; stored JPEG ≤ 1280 px with no EXIF; GET serves it to the device token (and nothing else new opens to it); the sweep keeps the current and the under-1-hour images | | |
+| 123 | onoffapi | 🟢 | feat: `Image` on the lock screen, upload/fetch handlers, device door, sweep (`golang.org/x/image` for `draw` and webp) | | |
+| 124 | onoffapi | 🔴 | test(js): `imageFromClipboard` (randoread's 7 cases) and `lockScreenProblem(ls)` → "Give the countdown a purpose or a picture." or `null`; `node --test`, new `make test-js` | | |
+| 125 | onoffapi | 🟢 | feat(js): `static/clipboard-image.js`, `lockScreenProblem` | | |
+| 126 | onoffapi | — | feat(ui): paste area, 📎, thumbnail ✕, shrink + upload, red validation, preview A/B, "🖼 picture" labels (Playwright check at 390 px, as in the mock-up) | | |
+| 127 | tv-screentime | 🔴 | test: `LockScreen.parse` image-only and both; `Decide` passes the image; `LockLayout` A/B/C rectangles; an image id change means a fetch, the same id doesn't | | |
+| 128 | tv-screentime | 🟢 | feat: `LockScreen.image`, `LockLayout`, `LockImageCache` | | |
+| 129 | tv-screentime | — | feat(ui): fetch with `X-Device-Token`, draw layouts A/B, v0.7.0 | | |
+| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | | |
+
+### Log
+
+- **2026-12-23:** asked; audited onoffapi, `tools-tv-screentime` and the randoread paste pattern. Mock-ups made and approved by Jon ("yes good please proceed"), along with decisions 1–3. Planned here; not started.

@@ -183,6 +183,19 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .tv-thumb-text small { display: block; color: var(--muted); }
 .tv-thumb-x { margin-left: auto; flex: none; }
 .tv-err { border-color: #e5534b !important; box-shadow: 0 0 0 1px #e5534b; }
+/* Feature 22: an animated GIF from Giphy */
+.tv-giphy-or { display: none; }
+.has-giphy .tv-giphy-or { display: inline; }
+.tv-giphy-open { font: inherit; font-weight: 600; color: var(--fg); background: none; border: 0; padding: 0; cursor: pointer; }
+.tv-giphy { display: flex; flex-direction: column; gap: 0.5rem; border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem; }
+.tv-giphy-bar { display: grid; grid-template-columns: 1fr auto auto; gap: 0.4rem; }
+.tv-giphy-bar .tv-btn { min-width: var(--tv-h); }
+.tv-giphy-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; max-height: 22rem; overflow-y: auto;
+                 font-size: 0.9rem; color: var(--muted); }
+.tv-giphy-tile { padding: 0; border: 0; border-radius: 4px; overflow: hidden; aspect-ratio: 4 / 3; background: var(--card-border); cursor: pointer; }
+.tv-giphy-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tv-giphy-tile:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.tv-giphy-foot { font-size: 0.75rem; color: var(--muted); text-align: right; letter-spacing: 0.04em; }
 .tv-footer { margin-top: 0.25rem; }
 .tv-primary { font-weight: 600; }
 

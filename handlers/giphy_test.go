@@ -162,6 +162,12 @@ func TestGiphy_KeyIsBehindTheAPIKeyOnly(t *testing.T) {
 			t.Errorf("GET /giphy/key with %v: want 401, got %d", hdr, w.Code)
 		}
 	}
+	// The dashboard's script of the same name is a static file, open to all.
+	js := httptest.NewRecorder()
+	h.ServeHTTP(js, httptest.NewRequest("GET", "/giphy.js", nil))
+	if js.Code != http.StatusOK {
+		t.Errorf("GET /giphy.js: want the static file, open, got %d", js.Code)
+	}
 	req := httptest.NewRequest("GET", "/giphy/key", nil)
 	req.Header.Set("X-API-Key", "secret")
 	w := httptest.NewRecorder()

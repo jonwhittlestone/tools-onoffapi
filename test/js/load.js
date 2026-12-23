@@ -9,10 +9,17 @@ const vm = require("node:vm");
 
 function loadStaticScript(name) {
   const window = {};
-  const context = vm.createContext({ window });
+  // The browser globals the scripts use; a vm context has none of them.
+  const context = vm.createContext({ window, URL, URLSearchParams });
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "static", name), "utf8");
   vm.runInContext(source, context, { filename: name });
   return window;
 }
 
-module.exports = { loadStaticScript };
+// Values made inside the sandbox have the sandbox's own Array/Object
+// prototypes, so deepStrictEqual rejects them however equal: copy them out.
+function plain(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+
+module.exports = { loadStaticScript, plain };

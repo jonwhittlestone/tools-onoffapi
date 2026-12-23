@@ -6,9 +6,13 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { loadStaticScript } = require("./load");
+const { loadStaticScript, plain } = require("./load");
 
-const giphy = () => loadStaticScript("giphy.js");
+const raw = () => loadStaticScript("giphy.js");
+const giphy = () => {
+  const w = raw();
+  return { giphyTiles: (r) => plain(w.giphyTiles(r)), giphySearchURL: w.giphySearchURL };
+};
 const lock = () => loadStaticScript("lock-image.js");
 
 function gif(id, title, webp) {

@@ -18,6 +18,7 @@ type MachineHandler struct {
 	now             func() time.Time // injectable clock (bedtime tests)
 	networkMode     *models.NetworkModeStore
 	lockImages      *lockImageStore // pictures for countdown locks (Feature 21)
+	giphy           *giphyClient    // GIFs for countdown locks (Feature 22); nil without GIPHY_API_KEY
 }
 
 // NewMachineHandler creates a handler wired to the given store.

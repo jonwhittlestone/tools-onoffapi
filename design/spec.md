@@ -3485,7 +3485,7 @@ Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `fea
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 122 | onoffapi | 🔴 | test: countdown needs purpose **or** image (neither → 400 on `start`); bad or unknown image id → 400; a block with an image → 400; upload 201 + id, the same picture → the same id, 415/413/400; stored JPEG ≤ 1280 px with no EXIF; GET serves it to the device token (and nothing else new opens to it); the sweep keeps the current and the under-1-hour images | | |
+| 122 | onoffapi | 🔴 | test: countdown needs purpose **or** image (neither → 400 on `start`); bad or unknown image id → 400; a block with an image → 400; upload 201 + id, the same picture → the same id, 415/413/400; stored JPEG ≤ 1280 px with no EXIF; GET serves it to the device token (and nothing else new opens to it); the sweep keeps the current and the under-1-hour images | `8ac8c75` | 🔴 ✅ |
 | 123 | onoffapi | 🟢 | feat: `Image` on the lock screen, upload/fetch handlers, device door, sweep (`golang.org/x/image` for `draw` and webp) | | |
 | 124 | onoffapi | 🔴 | test(js): `imageFromClipboard` (randoread's 7 cases) and `lockScreenProblem(ls)` → "Give the countdown a purpose or a picture." or `null`; `node --test`, new `make test-js` | | |
 | 125 | onoffapi | 🟢 | feat(js): `static/clipboard-image.js`, `lockScreenProblem` | | |
@@ -3497,4 +3497,5 @@ Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `fea
 
 ### Log
 
-- **2026-12-23:** asked; audited onoffapi, `tools-tv-screentime` and the randoread paste pattern. Mock-ups made and approved by Jon ("yes good please proceed"), along with decisions 1–3. Planned here; not started.
+- **2026-12-23:** asked; audited onoffapi, `tools-tv-screentime` and the randoread paste pattern. Mock-ups made and approved by Jon ("yes good please proceed"), along with decisions 1–3. Planned here.
+- **2026-12-23:** commit 122 (`8ac8c75`): 14 tests in `handlers/tvlockimage_test.go`, 12 red. Two already pass for now: an unknown id is refused today only because a purpose is still required, and a default lock already drops extra fields. Stubs only: `tvLockScreen.Image`, and `lockImageStore` with a no-op `sweep`. `newTVTestHandler` now puts pictures in a temp dir.

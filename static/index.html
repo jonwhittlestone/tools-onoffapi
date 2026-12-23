@@ -1158,9 +1158,27 @@
                         ${LOCK_MINUTES.map(m => `<label><input type="radio" name="${name}-mins" value="${m}" ${m === mins ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
                     </div>
                     <label class="tv-check"><input type="checkbox" data-l="audio" ${cd && ls.audio ? 'checked' : ''}> 🔊 Audio (voice and soundscape)</label>
+                    ${key === 'session' ? tvThenFields(name, cd && ls.then === 'unlock') : ''}
                 </div>
                 <a href="#" class="tv-preview" onclick="tvPreview(this); return false;" title="Opens a picture in a new tab; nothing is sent to the TV">What the TV will show ↗</a>
             </div>`;
+        }
+
+        // Feature 23: ③b, what happens when the timer's countdown lock reaches zero. Not for
+        // blocks: a block stays locked until it ends.
+        const TV_THEN_HINT = {
+            lock: 'Stays locked until you press 🔓 Unlock.',
+            unlock: 'The TV unlocks when the countdown reaches zero.',
+        };
+        function tvThenFields(name, unlock) {
+            const opt = (value, label) => `<label><input type="radio" name="${name}-then" value="${value}" ${(value === 'unlock') === unlock ? 'checked' : ''}
+                onchange="this.closest('.tv-then').querySelector('.tv-hint').textContent = TV_THEN_HINT[this.value]"><span>${label}</span></label>`;
+            return `
+                    <div class="tv-then">
+                        <h4 class="tv-step">③b When the countdown ends</h4>
+                        <div class="tv-seg" role="radiogroup" aria-label="When the countdown ends">${opt('lock', '🔒 Stay locked')}${opt('unlock', '🔓 Unlock the TV')}</div>
+                        <span class="tv-hint">${TV_THEN_HINT[unlock ? 'unlock' : 'lock']}</span>
+                    </div>`;
         }
 
         // Feature 21: a picture for a one-off countdown (not blocks). Paste it anywhere
@@ -1343,12 +1361,14 @@
             const pic = box.querySelector('.tv-picture');
             if (pic && pic.dataset.image) ls.image = pic.dataset.image;
             if (pic && pic.dataset.image && pic.dataset.animated) ls.animated = true; // for labels; the server decides
+            const then = box.querySelector(`input[name="${name}-then"]:checked`);
+            if (then && then.value === 'unlock') ls.then = 'unlock'; // staying locked is the default, sent as nothing
             return ls;
         }
 
-        // " · then ⏳ Bath time, 10 min" under a running countdown.
+        // " · then ⏳ Bath time, 10 min" under a running countdown, ", then 🔓" if it unlocks (Feature 23).
         function tvThen(ls) {
-            return ls && ls.kind === 'countdown' ? ` · then ${lockLabel(ls)}, ${ls.minutes} min` : '';
+            return ls && ls.kind === 'countdown' ? ` · then ${lockLabel(ls)}, ${ls.minutes} min${thenLabel(ls)}` : '';
         }
 
         // What a countdown lock is showing now: " · ⏳ 12 min to go" or " · time's up".
@@ -1356,7 +1376,7 @@
             const ls = s.lock_screen;
             if (!ls || ls.kind !== 'countdown' || !s.lock_started_at) return '';
             const left = ls.minutes * 60 - (Date.now() - new Date(s.lock_started_at)) / 1000;
-            return left > 0 ? ` · ⏳ ${Math.ceil(left / 60)} min to go` : " · time's up";
+            return left > 0 ? ` · ⏳ ${Math.ceil(left / 60)} min to go${thenLabel(ls)}` : " · time's up";
         }
 
         function tvShowSetup(id, show) {

@@ -26,9 +26,10 @@
     return "⏳ " + (ls.image ? (animated ? "🎞 " : "🖼 ") : "") + words;
   }
 
-  // Feature 23: stub until commit 145.
+  // Feature 23: ", then 🔓" when a countdown unlocks the TV at zero; nothing when it
+  // stays locked (the default) or for the default lock, which has no countdown.
   function thenLabel(ls) {
-    return undefined;
+    return ls && ls.kind === "countdown" && ls.then === "unlock" ? ", then 🔓" : "";
   }
 
   window.thenLabel = thenLabel;

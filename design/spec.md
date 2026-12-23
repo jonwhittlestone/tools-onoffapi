@@ -3771,7 +3771,7 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
 
 | # | repo | TDD | commit | SHA | status |
 |---|---|---|---|---|---|
-| 140 | onoffapi | 🔴 | test: `then` validation (`unlock` ok on a session; unknown → 400; `unlock` on a block → 400; `lock` is normalised away) | | |
+| 140 | onoffapi | 🔴 | test: `then` validation (`unlock` ok on a session; unknown → 400; `unlock` on a block → 400; `lock` is normalised away) | `a435484` | 🔴 ✅ |
 | 141 | onoffapi | 🟢 | feat: `tvLockScreen.Then` + validate + normal | | |
 | 142 | onoffapi | 🔴 | test: `settle` unlocks at `LockedAt + minutes` with `then:"unlock"`, stays locked without it; the session log closes at that time | | |
 | 143 | onoffapi | 🟢 | feat: the locked → idle transition in `settle`, and the log | | |
@@ -3812,6 +3812,7 @@ if (left == 0 && ls.unlockAtEnd) return Screen.Hidden
 
 **Log:**
 - **2026-12-23:** planned. Mockup made. Waiting on Jon.
+- **2026-12-23:** Jon said go. 140 🔴: `TestLockScreenThen_*`, 3 tests, all failing on the stub field (unknown values accepted, `lock` kept, a block allowed to unlock).
 
 ## Feature 24 — A live "What the TV will show" preview (planned 2026-12-23)
 

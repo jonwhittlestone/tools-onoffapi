@@ -170,6 +170,19 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .tv-lead .tv-hint { margin-top: 0; }
 .tv-seg-3 span { font-size: 0.9rem; padding: 0 0.3rem; text-align: center; }
 .tv-preview { align-self: flex-start; font-size: 0.9rem; color: var(--muted); }
+/* Feature 21: a picture on the countdown lock */
+.tv-label + .tv-picture { margin-top: -0.25rem; }
+.tv-drop { border: 1.5px dashed var(--card-border); border-radius: 8px; padding: 0.75rem; text-align: center; font-size: 0.9rem;
+           color: var(--muted); line-height: 1.5; caret-color: transparent; outline: none; }
+.tv-drop:focus { border-color: #2563eb; }
+.tv-drop b { color: var(--fg); font-weight: 600; }
+.tv-pick { cursor: pointer; }
+.tv-thumb { display: flex; align-items: center; gap: 0.6rem; border: 1px solid var(--card-border); border-radius: 8px; padding: 0.5rem; }
+.tv-thumb img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: var(--card-border); flex: none; }
+.tv-thumb-text { font-size: 0.9rem; overflow-wrap: anywhere; min-width: 0; }
+.tv-thumb-text small { display: block; color: var(--muted); }
+.tv-thumb-x { margin-left: auto; flex: none; }
+.tv-err { border-color: #e5534b !important; box-shadow: 0 0 0 1px #e5534b; }
 .tv-footer { margin-top: 0.25rem; }
 .tv-primary { font-weight: 600; }
 

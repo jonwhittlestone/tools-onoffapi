@@ -3777,9 +3777,9 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
 | 143 | onoffapi | 🟢 | feat: the locked → idle transition in `settle`, and the log | `5514bf9` | 🟢 ✅ (no log change needed) |
 | 144 | onoffapi | 🔴 | test (JS): `thenLabel(ls)` → `", then 🔓"` or `""`; `lockScreenProblem` unchanged | `db9b788` | 🔴 ✅ |
 | 145 | onoffapi | 🟢 | feat(ui): `thenLabel` + the ③b control (session only) + `tvLockFromEl` reads it + labels | `363206a` | 🟢 ✅ |
-| 146 | tv-screentime | 🔴 | test: `LockScreen.parse` reads `then`; `Decide` is `Hidden` at zero with unlock, `CountdownLock(0)` without | | |
-| 147 | tv-screentime | 🟢 | feat: v0.9.0 | | |
-| 148 | both | — | deploy (back up `tv-state.json`), install v0.9.0 on both TVs, live test (10 min + unlock → idle at zero, online and on v0.8; stay locked unchanged), PRs, CI, merge | | |
+| 146 | tv-screentime | 🔴 | test: `LockScreen.parse` reads `then`; `Decide` is `Hidden` at zero with unlock, `CountdownLock(0)` without | `727d731` | 🔴 ✅ |
+| 147 | tv-screentime | 🟢 | feat: v0.9.0 | `ef83f0b` | 🟢 ✅ |
+| 148 | both | — | deploy (back up `tv-state.json`), install v0.9.0 on both TVs, live test (10 min + unlock → idle at zero, online and on v0.8; stay locked unchanged), PRs, CI, merge | (live) | ✅ both TVs unlocked at zero |
 
 **Snippets (key concepts):**
 
@@ -3829,6 +3829,20 @@ if (left == 0 && ls.unlockAtEnd) return Screen.Hidden
       - There's no ③b on blocks, and Cancel resets it to Stay locked.
       - No page errors.
     - **Screenshot:** `mockups/23-step-3b-built.png`.
+  - **146 🔴:** `CountdownThenTest`, 7 tests on branch `feature/v0.9-countdown-then`. Three fail on the stub: reading `then`, unlocking at zero online, and unlocking at zero offline after the screen time ran out. The guards pass: staying locked by default, and a block never unlocking early.
+  - **147 🟢:** `LockScreen.unlockAtEnd` is read from `then == "unlock"`. `Decide.lockFor(…, canUnlock)` gives `Hidden` at zero; the offline block path passes `canUnlock = false`. v0.9.0 (versionCode 10), README. 128 tests pass.
+  - **148, part 1:**
+    - **Deployed,** after backing up `tv-state.json` to `.bak-2026-12-23-f23`.
+    - **Refusals live:** `then:"explode"` → 400. A block with `then:"unlock"` → 400 ("a scheduled block stays locked until it ends…"), and nothing was created.
+    - **Installed v0.9.0 on the front room.** The living room stays on v0.8.0, to show that an old app follows the server.
+    - **Both started at 16:04:43** with a 1 s timer, a 10 min countdown and `then:"unlock"`. Both TVs show the countdown until 16:14.
+    - **Zero at 16:14:43:**
+      - At 16:14:40, both TVs still had their lock windows.
+      - At 16:14:46, neither did: the front room on **v0.9** unlocked by itself, and the living room on **v0.8** unlocked at its next poll.
+      - At 16:14:47, the server said `idle` for both.
+      - Screenshot of the start: `mockups/23-live-start.png`.
+    - **Afterwards:** v0.9.0 installed on the living room too, and both TVs put back to sleep.
+    - **"Stay locked" was not re-run live.** It is today's behaviour, unchanged, and guarded by `TestThen_StaysLockedByDefault`, `TestThen_LockNowStaysLocked` and the app's `withoutItZeroStaysLocked`.
 
 ## Feature 24 — A live "What the TV will show" preview (planned 2026-12-23)
 

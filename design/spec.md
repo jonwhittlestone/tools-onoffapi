@@ -3861,7 +3861,7 @@ if (left == 0 && ls.unlockAtEnd) return Screen.Hidden
 
 | # | repo | TDD | commit | SHA | status |
 |---|---|---|---|---|---|
-| 149 | onoffapi | 🔴 | test (JS): `previewFrame` (full at the start, `1 minute` at 0:59, `0` and sweep 0 at the end, never negative) | | |
+| 149 | onoffapi | 🔴 | test (JS): `previewFrame` (full at the start, `1 minute` at 0:59, `0` and sweep 0 at the end, never negative) | `7ec0963` | 🔴 ✅ |
 | 150 | onoffapi | 🟢 | feat: `previewFrame` | | |
 | 151 | onoffapi | — | feat(ui): the preview window ticks each second; the end frame follows `then`; ⏩ | | |
 | 152 | onoffapi | — | deploy, check in Playwright (and on the phone), PR, CI, merge | | |
@@ -3875,3 +3875,4 @@ function previewFrame(secsLeft, minutes) {
 
 **Log:**
 - **2026-12-23:** planned after Feature 23 (the end frame needs `then`). Waiting on Jon.
+- **2026-12-23:** Jon said go, with ⏩ kept. Branch `feature/24-live-preview`. 149 🔴: `test/js/preview.test.js`, 4 tests, all failing on the stub.

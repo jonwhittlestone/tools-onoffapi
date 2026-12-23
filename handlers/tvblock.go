@@ -51,6 +51,9 @@ func (b tvBlock) validate() error {
 		if b.LockScreen.Image != "" {
 			return fmt.Errorf("a scheduled block can't show a picture, only a one-off countdown can")
 		}
+		if b.LockScreen.Then == "unlock" {
+			return fmt.Errorf("a scheduled block stays locked until it ends, so it can't unlock when its countdown does")
+		}
 		return b.LockScreen.validate()
 	}
 	return nil

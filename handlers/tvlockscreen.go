@@ -18,7 +18,6 @@ type tvLockScreen struct {
 	// Animated is set by the server from the stored file (Feature 22): a GIF or WebP from Giphy.
 	Animated bool `json:"animated,omitempty"`
 	// Then is what happens at zero (Feature 23): "" or "lock" stays locked; "unlock" unlocks the TV.
-	// Stub: Feature 23 commit 141 validates it.
 	Then string `json:"then,omitempty"`
 }
 
@@ -38,6 +37,11 @@ func (ls tvLockScreen) validate() error {
 	}
 	if ls.Image != "" && !lockImageIDPattern.MatchString(ls.Image) {
 		return fmt.Errorf("picture %q is not a lock-image id", ls.Image)
+	}
+	switch ls.Then {
+	case "", "lock", "unlock":
+	default:
+		return fmt.Errorf("then %q is not lock or unlock", ls.Then)
 	}
 	if utf8.RuneCountInString(p) > tvLockPurposeMax {
 		return fmt.Errorf("purpose is longer than %d characters", tvLockPurposeMax)
@@ -73,5 +77,8 @@ func (ls tvLockScreen) normal() tvLockScreen {
 		return tvLockScreen{Kind: "default"}
 	}
 	ls.Purpose = strings.TrimSpace(ls.Purpose)
+	if ls.Then == "lock" {
+		ls.Then = "" // the default: stays locked at zero
+	}
 	return ls
 }

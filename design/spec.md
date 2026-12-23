@@ -3670,10 +3670,10 @@ Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), 
 | 133 | onoffapi | 🔴 | test(js): `giphyTiles(json)` (id, WebP preview, title; skips any without `fixed_width.webp`), `lockLabel` with 🎞 | `3662888` | 🔴 ✅ |
 | 134 | onoffapi | 🟢 | feat(js): `static/giphy.js` | `42d02cb` | 🟢 ✅ |
 | 135 | onoffapi | — | feat(ui): 🔍 GIPHY panel, grid, "Powered by GIPHY", choose → thumbnail, preview A/B animated (Playwright at 390 px with Giphy stubbed by `page.route`) | `e23911e` | ✅ |
-| 136 | tv-screentime | 🔴 | test: `fitSize` (the decode target that fits the box, never upscaled) | | |
-| 137 | tv-screentime | 🟢 | feat: `fitSize` | | |
-| 138 | tv-screentime | — | feat(ui): `ImageDecoder` drawable, `AnimatedImageDrawable` looping in A/B, released on unlock; v0.8.0 | | |
-| 139 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.8.0 on both TVs, live test (GIF + purpose, GIF only, still picture unchanged, offline fallback), PRs, CI green, merge | | |
+| 136 | tv-screentime | 🔴 | test: `fitSize` (the decode target that fits the box, never upscaled) | `9c3cd07` | 🔴 ✅ |
+| 137 | tv-screentime | 🟢 | feat: `fitSize` | `82e635e` | 🟢 ✅ |
+| 138 | tv-screentime | — | feat(ui): `ImageDecoder` drawable, `AnimatedImageDrawable` looping in A/B, released on unlock; v0.8.0 | `e456d4e` | ✅ |
+| 139 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.8.0 on both TVs, live test (GIF + purpose, GIF only, still picture unchanged, offline fallback), PRs, CI green, merge | `1e79959` (fix) | 🚧 deployed; GIF + purpose ✅ on the living room; rest to do |
 
 ### Risks
 
@@ -3722,3 +3722,23 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
     - Start with no purpose gives "then ⏳ 🎞 GIF, 30 min". The search asked `rating=g&limit=24`, and there were no page errors.
   - **Preview:** Playwright's page-level stub didn't reach the preview's new tab, so I checked the SVG preview separately with a real public Giphy URL. It draws the GIF in layout B's box.
   - **The one 500 in the console** is `doylestone440/volume` on a local server with no SSH, and is unrelated.
+- **2026-12-23:** tools-tv-screentime commits 136–138 on `feature/v0.8-animated-lock` (`9c3cd07` 🔴, `82e635e` 🟢, `e456d4e` v0.8.0, 121 tests green).
+  - **`fitSize`** fits the decode size to the box, never enlarges, and is at least 1 × 1.
+  - **Decoding:** `LockImageCache` uses `ImageDecoder`, so a GIF or animated WebP becomes an `AnimatedImageDrawable` set to loop for ever. The cached file is named by its id alone.
+  - **Drawing:** `CountdownLockView` draws a `Drawable` and uses `verifyDrawable` so the animation's callback redraws the view frame by frame. `onDetachedFromWindow` stops the animation.
+- **2026-12-23:** commit 139, part 1.
+  - **Deployed** onoffapi from `feature/22-giphy-lock-gif`, after backing up `tv-state.json` to `tv-state.json.bak-2026-12-23-f22`.
+  - **The live test found two bugs:**
+    - The runtime image lacked `ca-certificates`, because `--no-install-recommends` skips curl's recommends. Giphy failed TLS.
+    - The 502 reply passed on Go's `*url.Error` text, which includes the lookup URL and its `api_key`. **The key was printed in the session's tool output**, so Jon should rotate it.
+  - **Fixed** in `1e79959`: `withoutURL()`, a generic 502 message with the detail logged without the URL, and `ca-certificates` in the Dockerfile. A new test, `TestGiphy_AnErrorNeverRepeatsTheKey`, failed before the fix and passes after it. Redeployed.
+  - **Live, on doylestonex:**
+    - `GET /giphy/key` → 200 with the API key; 401 with none or with a TV token. `/giphy.js` → 200.
+    - A real search ("putting on shoes", rating g) and a real import → 201, `animated:true`. The TV fetches it as `image/webp`, 203 KB.
+    - An unknown id → 404. No `api_key` appears in the container log.
+  - **v0.8.0 is installed on both TVs.** Both were idle before.
+  - **Living room, GIF with a purpose:** layout A, with "Shoes on, please", "10 minutes until 15:52", and the GIF **animating** (two captures 0.6 s apart differ). Screenshots: `26-onoffapi/mockups/22-live-gif-A1.png`, `-A2.png`. The TV was asleep at first, so I woke it for the test, then unlocked it and put it back to sleep.
+  - **Still to do:**
+    - Live test: a GIF only (layout B), a still picture unchanged, the offline fallback with a new GIF id (a cached id is never refetched), and a front-room check.
+    - Push both branches, open PRs, wait for CI, merge, back to `main`.
+    - Check Giphy's brand guidelines for the "Powered by GIPHY" wording.

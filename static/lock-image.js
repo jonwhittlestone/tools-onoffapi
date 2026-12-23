@@ -18,10 +18,12 @@
   }
 
   // How a countdown lock reads in the dashboard: "⏳ Bath time",
-  // "⏳ 🖼 Shoes on", or "⏳ 🖼 picture" when there's no purpose.
+  // "⏳ 🖼 Shoes on", or "⏳ 🖼 picture" when there's no purpose; a Giphy
+  // GIF (Feature 22) is "⏳ 🎞 Shoes on" or "⏳ 🎞 GIF".
   function lockLabel(ls) {
-    var words = hasPurpose(ls) ? ls.purpose.trim() : "picture";
-    return "⏳ " + (ls.image ? "🖼 " : "") + words;
+    var animated = !!(ls.image && ls.animated);
+    var words = hasPurpose(ls) ? ls.purpose.trim() : (animated ? "GIF" : "picture");
+    return "⏳ " + (ls.image ? (animated ? "🎞 " : "🖼 ") : "") + words;
   }
 
   window.lockScreenProblem = lockScreenProblem;

@@ -26,7 +26,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o onoffapi main.go
 # ── Stage 2: run ────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+# ca-certificates: Feature 22 calls Giphy over https (curl's recommends, skipped by --no-install-recommends).
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 

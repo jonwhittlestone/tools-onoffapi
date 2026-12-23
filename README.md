@@ -267,6 +267,14 @@ flowchart LR
 
 - `make automations` lists them from a local server.
 
+## A picture or a GIF on the TV's countdown lock (Features 21–22)
+
+- **Picture:** in a one-off countdown's ③ When time's up, paste an image, or 📎 choose one. The browser shrinks it to 1280 px; the server re-encodes it as a JPEG, which strips location data.
+- **GIF:** 🔍 GIPHY opens a search (rating G, 24 results). Tap one and the server fetches it by its Giphy id, only from Giphy's own https hosts, and stores it as received. The TVs (v0.8.0) play it on a loop.
+- **On the TV:** the picture or GIF sits on the left, the purpose (optional) under it, and the ring and minutes on the right.
+- **Clean-up:** pictures and GIFs nobody is showing are deleted after an hour, in `/home/admin/onoffapi-data/lock-images/`.
+- **`.env` on doylestonex:** `GIPHY_API_KEY`, a Giphy **API** key (not SDK) from developers.giphy.com, set with `make set-remote-env NAME=GIPHY_API_KEY VALUE=…`. Without it the 🔍 GIPHY button is hidden.
+
 ## Roadmap
 
 - **Feature 1** (this) — CRUD REST API, auth, tests, deployment

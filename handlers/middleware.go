@@ -52,7 +52,8 @@ func RequireAuth(apiKey, automationsToken string, next http.Handler) http.Handle
 		// everything else non-/machines, non-/automations and non-/network-mode: static frontend assets
 		protected := strings.HasPrefix(r.URL.Path, "/machines") ||
 			strings.HasPrefix(r.URL.Path, "/automations") ||
-			r.URL.Path == "/network-mode"
+			r.URL.Path == "/network-mode" ||
+			strings.HasPrefix(r.URL.Path, "/giphy/") // Feature 22: the key, for the dashboard only (not /giphy.js)
 		if r.URL.Path == "/health" || !protected {
 			next.ServeHTTP(w, r)
 			return

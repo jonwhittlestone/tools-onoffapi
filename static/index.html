@@ -52,6 +52,7 @@
 
     <script src="./clipboard-image.js"></script>
     <script src="./lock-image.js"></script>
+    <script src="./giphy.js"></script>
     <script>
         let apiKey = localStorage.getItem('apiKey');
 
@@ -307,6 +308,7 @@
                 return;
             }
             const machines = await res.json();
+            tvGiphyKeyLoad();
             document.getElementById('machines').innerHTML = machines.map(m => `
                 <div class="machine collapsed" data-search="${(m.name + ' ' + m.id).toLowerCase()}">
                     <div class="card-head" role="button" tabindex="0" aria-expanded="false"
@@ -1171,6 +1173,17 @@
                             onbeforeinput="event.preventDefault()" ondrop="event.preventDefault()">
                             <b>Paste an image</b> (Ctrl/⌘+V or long-press → Paste)<br>or
                             <label class="tv-pick" contenteditable="false"><b>📎 choose one</b><input type="file" accept="image/*" hidden onchange="tvPickImage(this)"></label>
+                            <span class="tv-giphy-or" contenteditable="false">or <button type="button" class="tv-giphy-open" onclick="tvGiphyOpen(this)">🔍 GIPHY</button></span>
+                        </div>
+                        <div class="tv-giphy" hidden>
+                            <div class="tv-giphy-bar">
+                                <input class="tv-field" type="search" maxlength="50" placeholder="Search GIPHY, e.g. shoes" aria-label="Search GIPHY"
+                                    onkeydown="if (event.key === 'Enter') { event.preventDefault(); tvGiphySearch(this); }">
+                                <button type="button" class="tv-btn" onclick="tvGiphySearch(this)" aria-label="Search">🔍</button>
+                                <button type="button" class="tv-btn" onclick="tvGiphyClose(this)" aria-label="Close GIPHY">✕</button>
+                            </div>
+                            <div class="tv-giphy-grid" aria-live="polite"></div>
+                            <div class="tv-giphy-foot">Powered by GIPHY</div>
                         </div>
                         <div class="tv-thumb" hidden>
                             <img alt="The picture the TV will show">
@@ -1178,6 +1191,72 @@
                             <button type="button" class="tv-thumb-x" onclick="tvClearImage(this)" aria-label="Remove the picture">✕</button>
                         </div>
                     </div>`;
+        }
+
+        // Feature 22: an animated GIF from Giphy. The search runs here, as Giphy requires;
+        // the server fetches the chosen GIF by its id. No key on the server → no 🔍 GIPHY.
+        let tvGiphyKey = null;
+        async function tvGiphyKeyLoad() {
+            if (tvGiphyKey !== null) return;
+            tvGiphyKey = '';
+            try {
+                const res = await fetch('./giphy/key', { headers: { 'X-API-Key': apiKey } });
+                if (res.ok) tvGiphyKey = (await res.json()).key || '';
+            } catch { /* no GIPHY then */ }
+            document.body.classList.toggle('has-giphy', !!tvGiphyKey);
+        }
+
+        function tvGiphyOpen(button) {
+            const pic = button.closest('.tv-picture');
+            pic.querySelector('.tv-giphy').hidden = false;
+            pic.querySelector('.tv-giphy input').focus();
+        }
+
+        function tvGiphyClose(button) {
+            button.closest('.tv-giphy').hidden = true;
+        }
+
+        async function tvGiphySearch(el) {
+            const panel = el.closest('.tv-giphy');
+            const words = panel.querySelector('input').value.trim();
+            const grid = panel.querySelector('.tv-giphy-grid');
+            if (!words || !tvGiphyKey) return;
+            grid.textContent = 'Searching…';
+            try {
+                const res = await fetch(giphySearchURL(tvGiphyKey, words));
+                const tiles = giphyTiles(await res.json());
+                grid.innerHTML = tiles.length ? tiles.map(t => `<button type="button" class="tv-giphy-tile" data-giphy="${esc(t.id)}"
+                    data-src="${esc(t.src)}" onclick="tvGiphyChoose(this)" title="${esc(t.alt)}"><img src="${esc(t.src)}" alt="${esc(t.alt)}" loading="lazy"></button>`).join('')
+                    : `No GIFs for “${esc(words)}”`;
+            } catch {
+                grid.textContent = "Couldn't reach GIPHY";
+            }
+        }
+
+        async function tvGiphyChoose(tile) {
+            const pic = tile.closest('.tv-picture');
+            const thumb = pic.querySelector('.tv-thumb'), text = pic.querySelector('.tv-thumb-text');
+            pic.querySelector('.tv-giphy').hidden = true;
+            pic.querySelector('.tv-drop').hidden = true;
+            thumb.hidden = false;
+            thumb.querySelector('img').src = tile.dataset.src;
+            text.textContent = 'Getting the GIF…';
+            pic.dataset.image = '';
+            try {
+                const res = await fetch(`./machines/${encodeURIComponent(pic.dataset.id)}/tv/lock-images`, {
+                    method: 'POST', headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ giphy: tile.dataset.giphy }) });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || res.status);
+                if (pic.dataset.preview && pic.dataset.preview.startsWith('blob:')) URL.revokeObjectURL(pic.dataset.preview);
+                pic.dataset.preview = tile.dataset.src;
+                pic.dataset.image = data.image;
+                pic.dataset.animated = '1';
+                text.innerHTML = `${esc(tile.title || 'GIF')}<small>GIF · from GIPHY</small>`;
+                tvLockFixed(pic);
+            } catch (err) {
+                text.textContent = "Couldn't add that GIF: " + (err.message || err);
+            }
         }
 
         function tvPickImage(input) {
@@ -1218,9 +1297,10 @@
                     method: 'POST', headers: { 'X-API-Key': apiKey, 'Content-Type': 'image/jpeg' }, body: blob });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.error || res.status);
-                if (pic.dataset.preview) URL.revokeObjectURL(pic.dataset.preview);
+                if (pic.dataset.preview && pic.dataset.preview.startsWith('blob:')) URL.revokeObjectURL(pic.dataset.preview);
                 pic.dataset.preview = URL.createObjectURL(blob);
                 pic.dataset.image = data.image;
+                pic.dataset.animated = '';
                 thumb.querySelector('img').src = pic.dataset.preview;
                 text.innerHTML = `${esc(file.name || 'Pasted image')}<small>${canvas.width} × ${canvas.height} · ${Math.ceil(blob.size / 1024)} KB</small>`;
                 tvLockFixed(pic);
@@ -1232,8 +1312,8 @@
 
         function tvClearImage(button) {
             const pic = button.closest('.tv-picture');
-            if (pic.dataset.preview) URL.revokeObjectURL(pic.dataset.preview);
-            pic.dataset.image = pic.dataset.preview = '';
+            if (pic.dataset.preview && pic.dataset.preview.startsWith('blob:')) URL.revokeObjectURL(pic.dataset.preview);
+            pic.dataset.image = pic.dataset.preview = pic.dataset.animated = '';
             pic.querySelector('.tv-thumb').hidden = true;
             pic.querySelector('.tv-drop').hidden = false;
         }
@@ -1262,6 +1342,7 @@
             };
             const pic = box.querySelector('.tv-picture');
             if (pic && pic.dataset.image) ls.image = pic.dataset.image;
+            if (pic && pic.dataset.image && pic.dataset.animated) ls.animated = true; // for labels; the server decides
             return ls;
         }
 

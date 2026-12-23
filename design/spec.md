@@ -3555,3 +3555,195 @@ const pic = e.target.closest?.('.tv-picture') || (open.length === 1 ? open[0] : 
   - **Front-room TV paired** again with Jon's code (14:48). Before installing v0.7.0 from `main` (`54a1383`) it was idle; `make install` kept its provisioning.
   - **Live test:** a picture with a purpose drew layout A ("Shoes and bag by the door", "10 minutes until 14:58"). Then I unlocked it: idle, and the lock window gone. Screenshot: `26-onoffapi/mockups/21-live-front-room.png`.
   - **Feature 21 is done** on both family TVs.
+
+## Feature 22 — An animated GIF from Giphy on the countdown lock (planned 2026-12-23)
+
+> In addition to choosing an image, an animated GIF from Giphy.
+
+This builds on Feature 21: the GIF takes the picture's place in layouts A and B, and the ring and minutes stay.
+
+### Environment audit (2026-12-23)
+
+- **Feature 21 today:**
+  - Every picture is re-encoded to a still JPEG (`lockImageStore.put`), which would flatten a GIF to one frame.
+  - The id is 16 hex characters and the file is `lock-images/<id>.jpg`. `GET …/lock-images/{img}` always serves `image/jpeg`.
+- **TV app v0.7.0:**
+  - `LockImageCache` decodes with `BitmapFactory`. Given a GIF or animated WebP, that gives the first frame only, so a v0.7 TV would show a still picture rather than fail.
+  - Both TVs run Android 14, so `ImageDecoder` and `AnimatedImageDrawable` (API 28+) are available. They play GIF and animated WebP.
+- **Pasting can't carry a GIF:** browsers put only a still frame on the clipboard. That's why the GIF is chosen by searching.
+- **Giphy API** (read 2026-12-23: developers.giphy.com docs, endpoint and schema pages):
+  - **Search:** `GET https://api.giphy.com/v1/gifs/search?api_key&q&limit&rating`. `q` is at most 50 characters, and `rating` is one of `g`, `pg`, `pg-13`, `r`. The docs say: *"GIPHY requires the Search API call be made from the client side."*
+  - **By id:** `GET https://api.giphy.com/v1/gifs/<gif_id>?api_key&rating`. A GIF rated above `rating` comes back with empty data.
+  - **Renditions** are in `data[].images.<name>`:
+    - `original` has `webp`/`webp_size` (and `mp4`), but no `url`.
+    - `downsized_medium` has a GIF `url` and `size`.
+    - `fixed_width` / `fixed_height` have `url`, `webp` and the sizes, at 200 px.
+    - `fixed_width_still` is a still `url`.
+  - **Keys:** *"All API Keys start as beta keys, which are rate limited (100 searches/API calls per hour)"*, and limit is at most 50. A production key needs an application, but 100 an hour is plenty for the family.
+  - **Attribution:** I couldn't read the brand-guideline page; the summary I had says "Powered By GIPHY" should be shown wherever the API is used. I'll show the label anyway and check the guideline before shipping. Giphy's SDK analytics pingbacks are left out: this isn't their SDK, and nothing is shared or sent on.
+
+### Decisions (Jon, 2026-12-23, plus mine where marked)
+
+1. **Search Giphy in the dashboard:** a search box and a grid of results, tap one (Jon).
+2. **Rating `g` only**, in search and when the server resolves the id (mine): the TVs are the children's.
+3. **The search runs in the browser**, as Giphy requires (mine).
+   - The key is in doylestonex's `.env` as `GIPHY_API_KEY`, and the dashboard fetches it from `GET /giphy/key` behind the API key. Giphy keys are client keys, so the browser seeing it is expected.
+   - The dashboard only fetches it when the Giphy panel is first opened.
+   - With no key set: 404, and the dashboard hides the 🔍 GIPHY button.
+4. **The server fetches the GIF itself**, by Giphy id (mine).
+   - The browser sends `{"giphy":"<id>"}`, not a URL. The server asks Giphy for that id (rating `g`) and downloads from the rendition URL Giphy returns. It refuses any host that isn't `*.giphy.com` (no SSRF).
+   - It takes the **first rendition under 5 MB, in this order**:
+     1. `original.webp`: full size and the smallest file.
+     2. `downsized_medium.url`: a GIF of at most 5 MB.
+     3. `fixed_height.webp`: 200 px, so a small last resort.
+5. **Stored as received, not re-encoded** (mine).
+   - Re-encoding an animated GIF means compositing each frame with its disposal method; that's a lot of code for no privacy gain. Giphy's files are public and carry no location data.
+   - The server still checks the magic bytes (`GIF8`, or `RIFF…WEBP`), that it decodes (`gif.DecodeConfig`, or WebP's `VP8X` header), the size, and that it's at most 2000 px on the long side.
+   - Same id scheme as Feature 21: the first 16 hex characters of the SHA-256. Stored as `lock-images/<id>.gif` or `.webp`, and served with the matching `Content-Type`.
+6. **The TV plays it on a loop:** `ImageDecoder` → `AnimatedImageDrawable.start()`, fitted into layout A/B's picture box (mine). Stills keep working the same way: `ImageDecoder` decodes JPEG too. Offline or missing, it falls back as in Feature 21. Audio cues are unchanged.
+7. **One-off countdowns only, as Feature 21:** blocks still refuse a picture.
+
+### Shape
+
+- **Server:**
+  - `GET /giphy/key` (API key only, not the device token) → `200 {"key":"…"}` or 404.
+  - `POST /machines/{id}/tv/lock-images` also accepts `Content-Type: application/json` with `{"giphy":"<id>"}`:
+    - The Giphy id must match `^[A-Za-z0-9]{1,40}$`.
+    - Replies `201 {"image":"<16-hex>","animated":true}`.
+    - Giphy unreachable → 502. Not found, or above rating `g` → 404. No rendition under 5 MB → 422. No key → 503.
+  - `lockImageStore` learns several extensions. `has`, `path`, the GET and the sweep all find `<id>.*`.
+  - A `giphyClient` with an injectable base URL, as `httpHAClient` has, so tests use an `httptest` server and never call Giphy.
+- **Dashboard:**
+  - **Button:** in the Picture box, beside 📎, a **🔍 GIPHY** button opens a panel.
+  - **Panel:** a search field (Enter or 🔍 searches, so there's no call per keystroke), a 3-column grid of `fixed_width` WebP previews (24 results, `rating=g`, `lang=en`), "Powered by GIPHY", and ✕.
+  - **Choosing one:** a tap sends `{"giphy": id}`. The thumbnail then shows the animated preview with "GIF · from Giphy" and ✕.
+  - **Validation and preview:** red validation as in Feature 21. The preview (A/B) shows the GIF animating in the SVG's `<image>`.
+  - **Labels:** "⏳ 🎞 Shoes on" / "⏳ 🎞 GIF" when the image is animated (`lock_screen.animated`, set by the server from the stored type).
+- **Lock screen JSON:** the dashboard still sends only `image`. In state replies the server adds `"animated": true` for a GIF or WebP, read from the file it stored.
+- **TV app v0.8.0:**
+  - `LockImageCache.load` returns a `Drawable` from `ImageDecoder` (`setTargetSize` to fit the box).
+  - `CountdownLockView` draws it in `LockLayout.image` and calls `start()` when it's an `AnimatedImageDrawable`. The drawable's `Callback` redraws the view frame by frame; `show()` limits only the redraws for the text.
+  - `stop()` and release when the lock goes.
+
+```go
+// handlers/giphy.go: Giphy said where the file is, but only Giphy's own hosts are fetched.
+u, err := url.Parse(rendition)
+if err != nil || u.Scheme != "https" || !(u.Host == "giphy.com" || strings.HasSuffix(u.Host, ".giphy.com")) {
+	return nil, errNotGiphy
+}
+
+// Stored as received: just check it really is an animation we can play.
+switch {
+case bytes.HasPrefix(b, []byte("GIF8")):
+	cfg, err := gif.DecodeConfig(bytes.NewReader(b)) // → ext "gif"
+case len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP":
+	// → ext "webp"; the VP8X chunk's flags say whether it's animated
+}
+```
+
+```js
+// Search from the browser, as Giphy requires; rating g, 24 at a time, only on Enter.
+const r = await fetch(`https://api.giphy.com/v1/gifs/search?api_key=${key}&q=${encodeURIComponent(q)}&limit=24&rating=g&lang=en`);
+const tiles = (await r.json()).data.map(g => ({ id: g.id, src: g.images.fixed_width.webp, alt: g.title }));
+```
+
+```kotlin
+// LockImageCache: ImageDecoder plays GIF and animated WebP (API 28+), and decodes JPEG as before.
+val d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { dec, info, _ ->
+    dec.setTargetSize(fitW(info.size, maxW, maxH), fitH(info.size, maxW, maxH))
+}
+(d as? AnimatedImageDrawable)?.apply { repeatCount = AnimatedImageDrawable.REPEAT_INFINITE; start() }
+```
+
+**Key concept: why the server fetches the GIF rather than the browser uploading it.** The browser could download the GIF and upload it, as with a picture. But a phone would then download several MB and upload them again. Sending just the id means the server fetches it once, over doylestonex's wired connection. Sending an *id*, not a URL, is what stops the endpoint being used to make the server fetch any address it's given.
+
+### Commit plan tracker
+
+Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), `feature/v0.8-animated-lock` (tools-tv-screentime).
+
+**Step 0 (Jon):** create a Giphy app at developers.giphy.com (API, not SDK) and put its key on doylestonex with `make set-remote-env NAME=GIPHY_API_KEY VALUE=…`, in your own terminal; don't paste it here.
+
+| # | Repo | TDD | Commit | SHA | Status |
+|---|------|-----|--------|-----|--------|
+| 131 | onoffapi | 🔴 | test: `GET /giphy/key` (200 with the key, 404 without, closed to the device token); import `{"giphy":id}` against a fake Giphy: picks `original.webp` ≤ 5 MB, else `downsized_medium`, else `fixed_height.webp`, else 422; rating `g` sent; a bad id → 400; a non-giphy host in the reply → refused; not GIF/WebP → 400; same GIF → same id; GET serves `image/gif`/`image/webp`; state says `animated`; the sweep removes `.gif`/`.webp` too | `ae88335` | 🔴 ✅ |
+| 132 | onoffapi | 🟢 | feat: `giphyClient`, the JSON import, multi-extension store, `animated` | `92aea36` | 🟢 ✅ |
+| 133 | onoffapi | 🔴 | test(js): `giphyTiles(json)` (id, WebP preview, title; skips any without `fixed_width.webp`), `lockLabel` with 🎞 | `3662888` | 🔴 ✅ |
+| 134 | onoffapi | 🟢 | feat(js): `static/giphy.js` | `42d02cb` | 🟢 ✅ |
+| 135 | onoffapi | — | feat(ui): 🔍 GIPHY panel, grid, "Powered by GIPHY", choose → thumbnail, preview A/B animated (Playwright at 390 px with Giphy stubbed by `page.route`) | `e23911e` | ✅ |
+| 136 | tv-screentime | 🔴 | test: `fitSize` (the decode target that fits the box, never upscaled) | `9c3cd07` | 🔴 ✅ |
+| 137 | tv-screentime | 🟢 | feat: `fitSize` | `82e635e` | 🟢 ✅ |
+| 138 | tv-screentime | — | feat(ui): `ImageDecoder` drawable, `AnimatedImageDrawable` looping in A/B, released on unlock; v0.8.0 | `e456d4e` | ✅ |
+| 139 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.8.0 on both TVs, live test (GIF + purpose, GIF only, still picture unchanged, offline fallback), PRs, CI green, merge | `1e79959` (fix) | ✅ both TVs on v0.8.0, live-tested |
+
+### Risks
+
+- **Battery and CPU:** not an issue on mains TVs, but a 60-minute looping GIF keeps the GPU busy. `original.webp` is usually smaller than the GIF.
+- **Giphy content:** rating `g` is Giphy's judgement. A parent picks every GIF anyway.
+- **Giphy key is visible in the browser:** expected for a client key. The worst case is someone using up our 100 calls an hour.
+
+### Log
+
+- **2026-12-23:** asked; Jon chose search in the dashboard. Read Giphy's endpoint and schema docs; audited Feature 21's store and the TV's decoder. Planned here.
+- **2026-12-23:** commit 131 (`ae88335`): 8 tests in `handlers/giphy_test.go`, all red.
+  - **The fake Giphy is an `http.RoundTripper`.** Every request goes through it, so the tests use the real `https://api.giphy.com` and `media*.giphy.com` URLs and nothing leaves the machine. `asked` records every URL, so a refused host can be shown never to have been requested.
+  - **Changed from the plan:** a file from Giphy that isn't a GIF or WebP is **502**, not 400. The fault is upstream, not in the request. A host that isn't Giphy's, plain `http`, or a lookalike such as `media1.giphy.com.evil.example` are 502 too.
+  - **The test WebP is only an animated WebP's header** (RIFF, WEBP, a VP8X chunk with the animation flag, then ANIM). The server checks only that, since it stores the file without decoding it.
+
+```go
+// Every request the client makes comes here: Giphy's real hostnames, no network.
+func (f *fakeGiphy) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.asked = append(f.asked, r.URL.String())
+	…
+}
+```
+- **2026-12-23:** Jon made a Giphy **API** key (not SDK: this feature uses none of the SDK's UI components) and set `GIPHY_API_KEY` on doylestonex himself. I checked it with one search from doylestonex without printing it: 200. The reply matched the plan: `original.webp` 189 KB, `downsized_medium` a GIF, `fixed_height.webp` at 200 px. `original` also has a GIF `url`, which isn't needed.
+- **2026-12-23:** commit 132 (`92aea36`): all tests green.
+  - **Redirects:** Go's `http.Client` follows them **before** the code sees the response, so checking `res.Request.URL` afterwards would be too late: the redirected address would already have been requested. `CheckRedirect: giphyRedirect` refuses a redirect off Giphy before it's followed. A ninth refusal case tests it (a 302 to `169.254.169.254`, never requested).
+  - **Store:** `lockImageStore.write(b, ext)` is shared by the JPEG path and the Giphy path. `find(id)` returns the stored file and its extension, and `lockImageExts` maps the extension to the `Content-Type` it's served with.
+  - **`.env.example`** gains `GIPHY_API_KEY`.
+
+```go
+// Refuse before following, not after: by then the request has been made.
+CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 || !giphyHost(req.URL) { return errGiphyUpstream }
+	return nil
+},
+```
+- **2026-12-23:** commits 133–135 (`3662888` 🔴, `42d02cb` 🟢, `e23911e`).
+  - **JS tests:** `giphyTiles` also skips previews that aren't on Giphy's https hosts, and ids that aren't letters and digits. `giphySearchURL` cuts the search words to Giphy's 50 characters.
+  - **Two fixes to the test harness:**
+    - The `vm` sandbox has no `URL` or `URLSearchParams`, so `load.js` now passes them in.
+    - Arrays made inside the sandbox have the sandbox's own `Array.prototype`, so `deepStrictEqual` rejected equal ones. `plain()` copies them out first.
+  - **A bug the browser check caught:** the new `/giphy` guard in `RequireAuth` also caught the static `/giphy.js`, so the script got 401 and never loaded. The guard is now `/giphy/`, with a test that `/giphy.js` stays open.
+  - **The key is fetched once, as the machine list loads,** not when the panel first opens as planned: the 🔍 GIPHY button can only be hidden if the dashboard already knows there's no key.
+  - **Checked** in headless Chromium at 390 px against a local container (`GIPHY_API_KEY=dummy-key`). Giphy and the import POST were stubbed, and a real 8-frame GIF was placed in `lock-images/`:
+    - The 🔍 GIPHY button shows, and a search for "shoes" gives 6 tiles with "Powered by GIPHY".
+    - Choosing one sends `{"giphy":"abc0"}`, closes the panel, and the thumbnail reads "GIF · from GIPHY".
+    - Start with no purpose gives "then ⏳ 🎞 GIF, 30 min". The search asked `rating=g&limit=24`, and there were no page errors.
+  - **Preview:** Playwright's page-level stub didn't reach the preview's new tab, so I checked the SVG preview separately with a real public Giphy URL. It draws the GIF in layout B's box.
+  - **The one 500 in the console** is `doylestone440/volume` on a local server with no SSH, and is unrelated.
+- **2026-12-23:** tools-tv-screentime commits 136–138 on `feature/v0.8-animated-lock` (`9c3cd07` 🔴, `82e635e` 🟢, `e456d4e` v0.8.0, 121 tests green).
+  - **`fitSize`** fits the decode size to the box, never enlarges, and is at least 1 × 1.
+  - **Decoding:** `LockImageCache` uses `ImageDecoder`, so a GIF or animated WebP becomes an `AnimatedImageDrawable` set to loop for ever. The cached file is named by its id alone.
+  - **Drawing:** `CountdownLockView` draws a `Drawable` and uses `verifyDrawable` so the animation's callback redraws the view frame by frame. `onDetachedFromWindow` stops the animation.
+- **2026-12-23:** commit 139, part 1.
+  - **Deployed** onoffapi from `feature/22-giphy-lock-gif`, after backing up `tv-state.json` to `tv-state.json.bak-2026-12-23-f22`.
+  - **The live test found two bugs:**
+    - The runtime image lacked `ca-certificates`, because `--no-install-recommends` skips curl's recommends. Giphy failed TLS.
+    - The 502 reply passed on Go's `*url.Error` text, which includes the lookup URL and its `api_key`. **The key was printed in the session's tool output**, so Jon should rotate it.
+  - **Fixed** in `1e79959`: `withoutURL()`, a generic 502 message with the detail logged without the URL, and `ca-certificates` in the Dockerfile. A new test, `TestGiphy_AnErrorNeverRepeatsTheKey`, failed before the fix and passes after it. Redeployed.
+  - **Live, on doylestonex:**
+    - `GET /giphy/key` → 200 with the API key; 401 with none or with a TV token. `/giphy.js` → 200.
+    - A real search ("putting on shoes", rating g) and a real import → 201, `animated:true`. The TV fetches it as `image/webp`, 203 KB.
+    - An unknown id → 404. No `api_key` appears in the container log.
+  - **v0.8.0 is installed on both TVs.** Both were idle before.
+  - **Living room, GIF with a purpose:** layout A, with "Shoes on, please", "10 minutes until 15:52", and the GIF **animating** (two captures 0.6 s apart differ). Screenshots: `26-onoffapi/mockups/22-live-gif-A1.png`, `-A2.png`. The TV was asleep at first, so I woke it for the test, then unlocked it and put it back to sleep.
+  - **Still to do:**
+    - Live test: a GIF only (layout B), a still picture unchanged, the offline fallback with a new GIF id (a cached id is never refetched), and a front-room check.
+    - Push both branches, open PRs, wait for CI, merge, back to `main`.
+    - Check Giphy's brand guidelines for the "Powered by GIPHY" wording.
+- **2026-12-23:** commit 139, part 2: the rest of the live test passed.
+  - **Front room, a GIF only, with the offline fallback:** I imported a new GIF ("tying shoelaces"), started the lock, and moved its file aside on the server. The TV got a 404, showed the ring alone, and retried. Once I put the file back, it drew layout **B** 22 s later, with the GIF animating (two captures 0.6 s apart differ).
+  - **Living room, a still picture with a purpose:** the Feature 21 JPEG still shows in layout A. The state carries no `animated` flag.
+  - **Afterwards:** both TVs were unlocked, idle and put back to sleep.
+  - **Screenshots:** `22-live-fallback.png`, `22-live-gif-B-front-room.png`, `22-live-still.png`.

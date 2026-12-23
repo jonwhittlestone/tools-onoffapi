@@ -3747,3 +3747,131 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
   - **Living room, a still picture with a purpose:** the Feature 21 JPEG still shows in layout A. The state carries no `animated` flag.
   - **Afterwards:** both TVs were unlocked, idle and put back to sleep.
   - **Screenshots:** `22-live-fallback.png`, `22-live-gif-B-front-room.png`, `22-live-still.png`.
+
+## Feature 23 — When the countdown ends: stay locked or unlock the TV (planned 2026-12-23)
+
+**Ask (Jon, 2026-12-23):** add a step 3b. When the lock is a countdown, what happens when it ends: 1) nothing (stay locked), 2) the TV is unlocked. 1 is the default.
+
+**Audit (2026-12-23):**
+- **Server:** `tvStore.settle` turns `counting` into `locked` lazily, at `EndsAt`, and sets `LockedAt`. Nothing ever turns `locked` back into `idle`, apart from `/tv/unlock` and the code unlock. A countdown lock at zero stays locked: that is option 1, today's behaviour.
+- **TV app:** `Decide.lockFor` gives `CountdownLock(left = 0)` after the end, and `CountdownRun` goes quiet ("late"). Offline it does the same.
+- **Blocks:** each block carries its own lock screen, and its end is the block's end. A block has no "when the countdown ends" choice.
+
+**Decisions:**
+1. **The field:** `lock_screen.then` is `"lock"` (the default, and omitted when sent) or `"unlock"`. Anything else gets a 400.
+2. **Sessions only:** step ③b appears only in the timer's step ③, not in a block's. `then:"unlock"` on a block gets a 400, because a block's lock lasts until the block ends.
+3. **Where it happens:** `settle` also turns `locked` into `idle` once `LockedAt + minutes` has passed with `then:"unlock"`, and the session log closes at that time. The server decides, so an online TV on v0.8 unlocks at its next poll with no app update.
+4. **TV app v0.9:** it reads `then`, and `Decide.lockFor` gives `Hidden` at zero. That way it unlocks on time offline too, and on the second rather than at the next poll.
+5. **Dashboard:** a ③b segmented control, "🔒 Stay locked" (checked) or "🔓 Unlock the TV", with a hint below it. The label while counting ends with ", then 🔓". While the lock counts down, it reads "· ⏳ 4 min to go, then 🔓".
+6. **Kindle:** unchanged.
+
+**Mockup:** `26-onoffapi/mockups/23-step-3b.png`.
+
+**Tracker:**
+
+| # | repo | TDD | commit | SHA | status |
+|---|---|---|---|---|---|
+| 140 | onoffapi | 🔴 | test: `then` validation (`unlock` ok on a session; unknown → 400; `unlock` on a block → 400; `lock` is normalised away) | `a435484` | 🔴 ✅ |
+| 141 | onoffapi | 🟢 | feat: `tvLockScreen.Then` + validate + normal | `1419723` | 🟢 ✅ |
+| 142 | onoffapi | 🔴 | test: `settle` unlocks at `LockedAt + minutes` with `then:"unlock"`, stays locked without it; the session log closes at that time | `6e85c0e` | 🔴 ✅ |
+| 143 | onoffapi | 🟢 | feat: the locked → idle transition in `settle`, and the log | `5514bf9` | 🟢 ✅ (no log change needed) |
+| 144 | onoffapi | 🔴 | test (JS): `thenLabel(ls)` → `", then 🔓"` or `""`; `lockScreenProblem` unchanged | `db9b788` | 🔴 ✅ |
+| 145 | onoffapi | 🟢 | feat(ui): `thenLabel` + the ③b control (session only) + `tvLockFromEl` reads it + labels | `363206a` | 🟢 ✅ |
+| 146 | tv-screentime | 🔴 | test: `LockScreen.parse` reads `then`; `Decide` is `Hidden` at zero with unlock, `CountdownLock(0)` without | `727d731` | 🔴 ✅ |
+| 147 | tv-screentime | 🟢 | feat: v0.9.0 | `ef83f0b` | 🟢 ✅ |
+| 148 | both | — | deploy (back up `tv-state.json`), install v0.9.0 on both TVs, live test (10 min + unlock → idle at zero, online and on v0.8; stay locked unchanged), PRs, CI, merge | (live) | ✅ both TVs unlocked at zero |
+
+**Snippets (key concepts):**
+
+141: the zero value is the default, so old states and old dashboards mean "stay locked".
+```go
+Then string `json:"then,omitempty"` // "" or "lock": stay locked at zero; "unlock": the TV unlocks
+...
+case "", "lock", "unlock": // ok
+default: return fmt.Errorf("then %q is not lock or unlock", ls.Then)
+```
+
+143: the same lazy transition as counting → locked, one step further.
+```go
+if st.State == "locked" && st.LockScreen != nil && st.LockScreen.Then == "unlock" && st.LockedAt != nil {
+    if end := st.LockedAt.Add(time.Duration(st.LockScreen.Minutes) * time.Minute); !now.Before(end) {
+        st.State, st.LockScreen, st.LockedAt = "idle", nil, nil
+        ended = &end // the handler closes the session log at `end`
+    }
+}
+```
+
+147: offline, the TV doesn't wait for the server.
+```kotlin
+if (left == 0 && ls.unlockAtEnd) return Screen.Hidden
+```
+
+**Risks:**
+- A v0.8 TV that is offline stays locked at zero until it is back online. That's acceptable: it's the safe way to fail.
+- `settle` runs on reads. If nobody reads the state, the change happens at the TV's next poll (about 10 s), which is fine.
+
+**Log:**
+- **2026-12-23:** planned. Mockup made. Waiting on Jon.
+- **2026-12-23:** Jon said go. 140 🔴: `TestLockScreenThen_*`, 3 tests, all failing on the stub field (unknown values accepted, `lock` kept, a block allowed to unlock).
+- **2026-12-23:** Jon said "continue until slice deployment".
+  - **141 🟢:** `validate` accepts `then` only as "", "lock" or "unlock". `normal` stores "lock" as "". A block with "unlock" gets a 400 ("stays locked until it ends").
+  - **142 🔴:** `TestThen_*`. Two tests fail: unlocking at zero, and unlocking when the first read comes 3 h later. Two guard today's behaviour and pass already: staying locked, and LOCK NOW.
+  - **143 🟢:** `settle` goes on from locked to idle.
+    - **Decision 3 corrected:** the session log needs nothing. Its entry resolves as "completed" when the *screen time* ends, which is before the countdown lock, so the lock's end isn't screen time.
+    - **Not done:** `Rev` doesn't bump, the same as counting → locked.
+  - **144 🔴:** `test/js/then.test.js`, 4 tests. 3 fail on the stub.
+  - **145 🟢:**
+    - **What's built:** `thenLabel`, `tvThenFields` (timer only), `tvLockFromEl` sends `then:"unlock"` only when chosen, and `tvThen` and `tvShowing` show ", then 🔓".
+    - **Local container + Playwright (390 px):**
+      - ③b is hidden until ⏳ Countdown is chosen, and the hint follows the choice.
+      - Start sent `"then":"unlock"`, and the state stored it.
+      - The label reads "screen time remaining · then ⏳ Shoes on, please, 30 min, then 🔓".
+      - There's no ③b on blocks, and Cancel resets it to Stay locked.
+      - No page errors.
+    - **Screenshot:** `mockups/23-step-3b-built.png`.
+  - **146 🔴:** `CountdownThenTest`, 7 tests on branch `feature/v0.9-countdown-then`. Three fail on the stub: reading `then`, unlocking at zero online, and unlocking at zero offline after the screen time ran out. The guards pass: staying locked by default, and a block never unlocking early.
+  - **147 🟢:** `LockScreen.unlockAtEnd` is read from `then == "unlock"`. `Decide.lockFor(…, canUnlock)` gives `Hidden` at zero; the offline block path passes `canUnlock = false`. v0.9.0 (versionCode 10), README. 128 tests pass.
+  - **148, part 1:**
+    - **Deployed,** after backing up `tv-state.json` to `.bak-2026-12-23-f23`.
+    - **Refusals live:** `then:"explode"` → 400. A block with `then:"unlock"` → 400 ("a scheduled block stays locked until it ends…"), and nothing was created.
+    - **Installed v0.9.0 on the front room.** The living room stays on v0.8.0, to show that an old app follows the server.
+    - **Both started at 16:04:43** with a 1 s timer, a 10 min countdown and `then:"unlock"`. Both TVs show the countdown until 16:14.
+    - **Zero at 16:14:43:**
+      - At 16:14:40, both TVs still had their lock windows.
+      - At 16:14:46, neither did: the front room on **v0.9** unlocked by itself, and the living room on **v0.8** unlocked at its next poll.
+      - At 16:14:47, the server said `idle` for both.
+      - Screenshot of the start: `mockups/23-live-start.png`.
+    - **Afterwards:** v0.9.0 installed on the living room too, and both TVs put back to sleep.
+    - **"Stay locked" was not re-run live.** It is today's behaviour, unchanged, and guarded by `TestThen_StaysLockedByDefault`, `TestThen_LockNowStaysLocked` and the app's `withoutItZeroStaysLocked`.
+
+## Feature 24 — A live "What the TV will show" preview (planned 2026-12-23)
+
+**Ask (Jon, 2026-12-23):** "what the TV will show should also show the countdown timer … along with the gif". The preview already draws the ring next to a picture or GIF (`mockups/24-preview-today.png`), but it's a still image. Jon chose **make it live**.
+
+**Decisions:**
+1. **The preview window counts down for real**, from the chosen minutes, and the GIF plays (the browser animates it).
+   - The ring drains clockwise, as on the TV (`Ring.sweep`).
+   - The number is whole minutes, rounded up; "minute" at 1 (`shownMinutes`).
+   - "until hh:mm" is fixed at the time the preview opened.
+2. **At zero, it shows Feature 23's choice:** the ring at zero (stay locked), or "🔓 The TV unlocks" (mockup `24-preview-end-unlock.png`).
+3. **A ⏩ fast-forward button (proposed, not asked for):** without it you would have to watch 10–60 minutes to see the end. Drop it if you'd rather not have it.
+4. **A pure `previewFrame(secsLeft, minutes)` in `lock-image.js`,** tested with node: `{number, unit, sweep}`. It mirrors the app's `Ring.sweep` and `shownMinutes`.
+
+**Tracker:**
+
+| # | repo | TDD | commit | SHA | status |
+|---|---|---|---|---|---|
+| 149 | onoffapi | 🔴 | test (JS): `previewFrame` (full at the start, `1 minute` at 0:59, `0` and sweep 0 at the end, never negative) | | |
+| 150 | onoffapi | 🟢 | feat: `previewFrame` | | |
+| 151 | onoffapi | — | feat(ui): the preview window ticks each second; the end frame follows `then`; ⏩ | | |
+| 152 | onoffapi | — | deploy, check in Playwright (and on the phone), PR, CI, merge | | |
+
+```js
+function previewFrame(secsLeft, minutes) {
+  var s = Math.max(0, secsLeft), m = Math.ceil(s / 60);
+  return { number: String(m), unit: m === 1 ? "minute" : "minutes", sweep: Math.min(1, s / (minutes * 60)) };
+}
+```
+
+**Log:**
+- **2026-12-23:** planned after Feature 23 (the end frame needs `then`). Waiting on Jon.

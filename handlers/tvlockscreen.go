@@ -14,6 +14,7 @@ type tvLockScreen struct {
 	Purpose string `json:"purpose,omitempty"` // shown on the lock, 1–60 characters
 	Minutes int    `json:"minutes,omitempty"` // 10, 30 or 60: the dashboard's chips
 	Audio   bool   `json:"audio,omitempty"`   // voice cues and the soundscape
+	Image   string `json:"image,omitempty"`   // a lock-image id (Feature 21), with or instead of the purpose
 }
 
 const tvLockPurposeMax = 60

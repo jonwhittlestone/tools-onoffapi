@@ -17,6 +17,7 @@ type MachineHandler struct {
 	tvSeen          *heartbeats
 	now             func() time.Time // injectable clock (bedtime tests)
 	networkMode     *models.NetworkModeStore
+	lockImages      *lockImageStore // pictures for countdown locks (Feature 21)
 }
 
 // NewMachineHandler creates a handler wired to the given store.
@@ -29,6 +30,7 @@ func NewMachineHandler(store *models.Store) *MachineHandler {
 		tvSeen:          newHeartbeats(),
 		now:             time.Now,
 		networkMode:     models.NewNetworkModeStore(),
+		lockImages:      newLockImageStore("/app/data/lock-images"),
 	}
 }
 

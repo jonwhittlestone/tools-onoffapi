@@ -3772,11 +3772,11 @@ CheckRedirect: func(req *http.Request, via []*http.Request) error {
 | # | repo | TDD | commit | SHA | status |
 |---|---|---|---|---|---|
 | 140 | onoffapi | 🔴 | test: `then` validation (`unlock` ok on a session; unknown → 400; `unlock` on a block → 400; `lock` is normalised away) | `a435484` | 🔴 ✅ |
-| 141 | onoffapi | 🟢 | feat: `tvLockScreen.Then` + validate + normal | | |
-| 142 | onoffapi | 🔴 | test: `settle` unlocks at `LockedAt + minutes` with `then:"unlock"`, stays locked without it; the session log closes at that time | | |
-| 143 | onoffapi | 🟢 | feat: the locked → idle transition in `settle`, and the log | | |
-| 144 | onoffapi | 🔴 | test (JS): `thenLabel(ls)` → `", then 🔓"` or `""`; `lockScreenProblem` unchanged | | |
-| 145 | onoffapi | 🟢 | feat(ui): `thenLabel` + the ③b control (session only) + `tvLockFromEl` reads it + labels | | |
+| 141 | onoffapi | 🟢 | feat: `tvLockScreen.Then` + validate + normal | `1419723` | 🟢 ✅ |
+| 142 | onoffapi | 🔴 | test: `settle` unlocks at `LockedAt + minutes` with `then:"unlock"`, stays locked without it; the session log closes at that time | `6e85c0e` | 🔴 ✅ |
+| 143 | onoffapi | 🟢 | feat: the locked → idle transition in `settle`, and the log | `5514bf9` | 🟢 ✅ (no log change needed) |
+| 144 | onoffapi | 🔴 | test (JS): `thenLabel(ls)` → `", then 🔓"` or `""`; `lockScreenProblem` unchanged | `db9b788` | 🔴 ✅ |
+| 145 | onoffapi | 🟢 | feat(ui): `thenLabel` + the ③b control (session only) + `tvLockFromEl` reads it + labels | `363206a` | 🟢 ✅ |
 | 146 | tv-screentime | 🔴 | test: `LockScreen.parse` reads `then`; `Decide` is `Hidden` at zero with unlock, `CountdownLock(0)` without | | |
 | 147 | tv-screentime | 🟢 | feat: v0.9.0 | | |
 | 148 | both | — | deploy (back up `tv-state.json`), install v0.9.0 on both TVs, live test (10 min + unlock → idle at zero, online and on v0.8; stay locked unchanged), PRs, CI, merge | | |
@@ -3813,6 +3813,22 @@ if (left == 0 && ls.unlockAtEnd) return Screen.Hidden
 **Log:**
 - **2026-12-23:** planned. Mockup made. Waiting on Jon.
 - **2026-12-23:** Jon said go. 140 🔴: `TestLockScreenThen_*`, 3 tests, all failing on the stub field (unknown values accepted, `lock` kept, a block allowed to unlock).
+- **2026-12-23:** Jon said "continue until slice deployment".
+  - **141 🟢:** `validate` accepts `then` only as "", "lock" or "unlock". `normal` stores "lock" as "". A block with "unlock" gets a 400 ("stays locked until it ends").
+  - **142 🔴:** `TestThen_*`. Two tests fail: unlocking at zero, and unlocking when the first read comes 3 h later. Two guard today's behaviour and pass already: staying locked, and LOCK NOW.
+  - **143 🟢:** `settle` goes on from locked to idle.
+    - **Decision 3 corrected:** the session log needs nothing. Its entry resolves as "completed" when the *screen time* ends, which is before the countdown lock, so the lock's end isn't screen time.
+    - **Not done:** `Rev` doesn't bump, the same as counting → locked.
+  - **144 🔴:** `test/js/then.test.js`, 4 tests. 3 fail on the stub.
+  - **145 🟢:**
+    - **What's built:** `thenLabel`, `tvThenFields` (timer only), `tvLockFromEl` sends `then:"unlock"` only when chosen, and `tvThen` and `tvShowing` show ", then 🔓".
+    - **Local container + Playwright (390 px):**
+      - ③b is hidden until ⏳ Countdown is chosen, and the hint follows the choice.
+      - Start sent `"then":"unlock"`, and the state stored it.
+      - The label reads "screen time remaining · then ⏳ Shoes on, please, 30 min, then 🔓".
+      - There's no ③b on blocks, and Cancel resets it to Stay locked.
+      - No page errors.
+    - **Screenshot:** `mockups/23-step-3b-built.png`.
 
 ## Feature 24 — A live "What the TV will show" preview (planned 2026-12-23)
 

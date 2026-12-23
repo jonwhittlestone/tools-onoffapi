@@ -3665,7 +3665,7 @@ Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), 
 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
-| 131 | onoffapi | 🔴 | test: `GET /giphy/key` (200 with the key, 404 without, closed to the device token); import `{"giphy":id}` against a fake Giphy: picks `original.webp` ≤ 5 MB, else `downsized_medium`, else `fixed_height.webp`, else 422; rating `g` sent; a bad id → 400; a non-giphy host in the reply → refused; not GIF/WebP → 400; same GIF → same id; GET serves `image/gif`/`image/webp`; state says `animated`; the sweep removes `.gif`/`.webp` too | | |
+| 131 | onoffapi | 🔴 | test: `GET /giphy/key` (200 with the key, 404 without, closed to the device token); import `{"giphy":id}` against a fake Giphy: picks `original.webp` ≤ 5 MB, else `downsized_medium`, else `fixed_height.webp`, else 422; rating `g` sent; a bad id → 400; a non-giphy host in the reply → refused; not GIF/WebP → 400; same GIF → same id; GET serves `image/gif`/`image/webp`; state says `animated`; the sweep removes `.gif`/`.webp` too | `ae88335` | 🔴 ✅ |
 | 132 | onoffapi | 🟢 | feat: `giphyClient`, the JSON import, multi-extension store, `animated` | | |
 | 133 | onoffapi | 🔴 | test(js): `giphyTiles(json)` (id, WebP preview, title; skips any without `fixed_width.webp`), `lockLabel` with 🎞 | | |
 | 134 | onoffapi | 🟢 | feat(js): `static/giphy.js` | | |
@@ -3683,4 +3683,16 @@ Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), 
 
 ### Log
 
-- **2026-12-23:** asked; Jon chose search in the dashboard. Read Giphy's endpoint and schema docs; audited Feature 21's store and the TV's decoder. Planned here; not started.
+- **2026-12-23:** asked; Jon chose search in the dashboard. Read Giphy's endpoint and schema docs; audited Feature 21's store and the TV's decoder. Planned here.
+- **2026-12-23:** commit 131 (`ae88335`): 8 tests in `handlers/giphy_test.go`, all red.
+  - **The fake Giphy is an `http.RoundTripper`.** Every request goes through it, so the tests use the real `https://api.giphy.com` and `media*.giphy.com` URLs and nothing leaves the machine. `asked` records every URL, so a refused host can be shown never to have been requested.
+  - **Changed from the plan:** a file from Giphy that isn't a GIF or WebP is **502**, not 400. The fault is upstream, not in the request. A host that isn't Giphy's, plain `http`, or a lookalike such as `media1.giphy.com.evil.example` are 502 too.
+  - **The test WebP is only an animated WebP's header** (RIFF, WEBP, a VP8X chunk with the animation flag, then ANIM). The server checks only that, since it stores the file without decoding it.
+
+```go
+// Every request the client makes comes here: Giphy's real hostnames, no network.
+func (f *fakeGiphy) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.asked = append(f.asked, r.URL.String())
+	…
+}
+```

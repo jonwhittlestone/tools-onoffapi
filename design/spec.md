@@ -3862,9 +3862,9 @@ if (left == 0 && ls.unlockAtEnd) return Screen.Hidden
 | # | repo | TDD | commit | SHA | status |
 |---|---|---|---|---|---|
 | 149 | onoffapi | 🔴 | test (JS): `previewFrame` (full at the start, `1 minute` at 0:59, `0` and sweep 0 at the end, never negative) | `7ec0963` | 🔴 ✅ |
-| 150 | onoffapi | 🟢 | feat: `previewFrame` | | |
-| 151 | onoffapi | — | feat(ui): the preview window ticks each second; the end frame follows `then`; ⏩ | | |
-| 152 | onoffapi | — | deploy, check in Playwright (and on the phone), PR, CI, merge | | |
+| 150 | onoffapi | 🟢 | feat: `previewFrame` | `89ada54` | 🟢 ✅ |
+| 151 | onoffapi | — | feat(ui): the preview window ticks each second; the end frame follows `then`; ⏩ | `1bf0b10` | ✅ |
+| 152 | onoffapi | — | deploy, check in Playwright (and on the phone), PR, CI, merge | (deploy) | ✅ deployed; served files checked |
 
 ```js
 function previewFrame(secsLeft, minutes) {
@@ -3876,3 +3876,13 @@ function previewFrame(secsLeft, minutes) {
 **Log:**
 - **2026-12-23:** planned after Feature 23 (the end frame needs `then`). Waiting on Jon.
 - **2026-12-23:** Jon said go, with ⏩ kept. Branch `feature/24-live-preview`. 149 🔴: `test/js/preview.test.js`, 4 tests, all failing on the stub.
+- **2026-12-23:**
+  - **150 🟢:** `previewFrame` in `lock-image.js`. 29 JS tests pass.
+  - **151:**
+    - **How it works:** `tvLockSVG` tags the ring (`.pv-arc`, `data-c` holds its circumference), the number, the unit and "until". It also has a hidden `.pv-end` ("🔓 The TV unlocks"). `tvPreviewRun` updates them from the dashboard tab every 250 ms. So nothing is injected into the new window, and it stops when the window closes.
+    - **⏩:** toggles 30× speed, so 10 min takes 20 s.
+    - **At zero:** with "unlock", the ending shows. With "stay locked", it shows 0 minutes.
+    - **Fix found in the check:** the ring is hidden when empty. A round line cap on a zero-length dash still drew a dot.
+    - **Local container + Playwright:** at +2.6 s, "10 minutes" with the ring at 0.996. With ⏩, at +10 s, "5 minutes" with the ring at 0.495. At the end, the unlock ending, or 0 with the ring hidden, and the ⏩ button removed. No page errors.
+    - **Screenshots:** `24-live-mid.png`, `24-live-end-unlock.png`, `24-live-end-locked.png`.
+  - **152:** deployed. The live server serves `tvPreviewRun` and `previewFrame`. The TVs are unaffected: this change is dashboard-only.

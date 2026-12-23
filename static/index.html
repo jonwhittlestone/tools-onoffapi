@@ -50,6 +50,8 @@
         <div id="sl-results"></div>
     </dialog>
 
+    <script src="./clipboard-image.js"></script>
+    <script src="./lock-image.js"></script>
     <script>
         let apiKey = localStorage.getItem('apiKey');
 
@@ -917,7 +919,7 @@
                 label.textContent = `until ${hhmm(s.block_ends)}${day(s.block_ends)}` + tvShowing(s);
             } else if (s.state === 'locked' && s.lock_screen && s.lock_screen.kind === 'countdown') {
                 p.remaining = null;
-                count.textContent = '⏳ ' + s.lock_screen.purpose;
+                count.textContent = lockLabel(s.lock_screen);
                 label.textContent = tvShowing(s).replace(/^ · /, '');
             } else {
                 p.remaining = null;
@@ -1147,8 +1149,9 @@
                     <label><input type="radio" name="${name}-kind" value="countdown" ${cd ? 'checked' : ''} onchange="tvLockKind(this)"><span>⏳ Countdown</span></label>
                 </div>
                 <div class="tv-countdown-fields" ${cd ? '' : 'hidden'}>
-                    <label class="tv-label">Purpose (shown on the TV)<input class="tv-field" type="text" data-l="purpose" maxlength="60"
-                        value="${esc(cd ? ls.purpose : '')}" placeholder="e.g. Let's leave for school"></label>
+                    <label class="tv-label">Purpose (shown on the TV)${key === 'session' ? ', optional with a picture' : ''}<input class="tv-field" type="text" data-l="purpose" maxlength="60"
+                        value="${esc(cd ? ls.purpose || '' : '')}" placeholder="e.g. Let's leave for school" oninput="tvLockFixed(this)"></label>
+                    ${key === 'session' ? tvPictureField(id) : ''}
                     <div class="tv-seg" role="radiogroup" aria-label="Countdown length">
                         ${LOCK_MINUTES.map(m => `<label><input type="radio" name="${name}-mins" value="${m}" ${m === mins ? 'checked' : ''}><span>${m} min</span></label>`).join('')}
                     </div>
@@ -1156,6 +1159,90 @@
                 </div>
                 <a href="#" class="tv-preview" onclick="tvPreview(this); return false;" title="Opens a picture in a new tab; nothing is sent to the TV">What the TV will show ↗</a>
             </div>`;
+        }
+
+        // Feature 21: a picture for a one-off countdown (not blocks). Paste it anywhere
+        // while these fields are open (Ctrl/⌘+V, or long-press the box → Paste), or pick one.
+        function tvPictureField(id) {
+            return `
+                    <div class="tv-label">Picture (shown on the TV)</div>
+                    <div class="tv-picture" data-id="${esc(id)}" data-image="">
+                        <div class="tv-drop" contenteditable="true" spellcheck="false" aria-label="Paste an image here"
+                            onbeforeinput="event.preventDefault()" ondrop="event.preventDefault()">
+                            <b>Paste an image</b> (Ctrl/⌘+V or long-press → Paste)<br>or
+                            <label class="tv-pick" contenteditable="false"><b>📎 choose one</b><input type="file" accept="image/*" hidden onchange="tvPickImage(this)"></label>
+                        </div>
+                        <div class="tv-thumb" hidden>
+                            <img alt="The picture the TV will show">
+                            <span class="tv-thumb-text"></span>
+                            <button type="button" class="tv-thumb-x" onclick="tvClearImage(this)" aria-label="Remove the picture">✕</button>
+                        </div>
+                    </div>`;
+        }
+
+        function tvPickImage(input) {
+            const file = input.files && input.files[0];
+            input.value = ''; // picking the same file again still fires change
+            if (file) tvAttachImage(input.closest('.tv-picture'), file);
+        }
+
+        // A pasted image goes to the picture box being pasted into, else to the one
+        // countdown box on show. A text paste, or one with nowhere to go, is left alone.
+        document.addEventListener('paste', e => {
+            const open = [...document.querySelectorAll('.tv-countdown-fields:not([hidden]) .tv-picture')]
+                .filter(el => el.offsetParent !== null);
+            const pic = (e.target.closest && e.target.closest('.tv-picture')) || (open.length === 1 ? open[0] : null);
+            const file = pic && imageFromClipboard(e.clipboardData);
+            if (!file) return;
+            e.preventDefault();
+            tvAttachImage(pic, file);
+        });
+
+        // Shrink to fit 1280 px in the browser (less to send from a phone), then upload.
+        // The server re-encodes it anyway, which also strips location data.
+        async function tvAttachImage(pic, file) {
+            const thumb = pic.querySelector('.tv-thumb'), text = pic.querySelector('.tv-thumb-text');
+            pic.querySelector('.tv-drop').hidden = true;
+            thumb.hidden = false;
+            text.textContent = 'Uploading…';
+            pic.dataset.image = '';
+            try {
+                const bmp = await createImageBitmap(file);
+                const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(bmp.width * k);
+                canvas.height = Math.round(bmp.height * k);
+                canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+                const blob = await new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.85));
+                const res = await fetch(`./machines/${encodeURIComponent(pic.dataset.id)}/tv/lock-images`, {
+                    method: 'POST', headers: { 'X-API-Key': apiKey, 'Content-Type': 'image/jpeg' }, body: blob });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || res.status);
+                if (pic.dataset.preview) URL.revokeObjectURL(pic.dataset.preview);
+                pic.dataset.preview = URL.createObjectURL(blob);
+                pic.dataset.image = data.image;
+                thumb.querySelector('img').src = pic.dataset.preview;
+                text.innerHTML = `${esc(file.name || 'Pasted image')}<small>${canvas.width} × ${canvas.height} · ${Math.ceil(blob.size / 1024)} KB</small>`;
+                tvLockFixed(pic);
+            } catch (err) {
+                text.textContent = "Couldn't add that picture: " + (err.message || err);
+                thumb.querySelector('img').removeAttribute('src');
+            }
+        }
+
+        function tvClearImage(button) {
+            const pic = button.closest('.tv-picture');
+            if (pic.dataset.preview) URL.revokeObjectURL(pic.dataset.preview);
+            pic.dataset.image = pic.dataset.preview = '';
+            pic.querySelector('.tv-thumb').hidden = true;
+            pic.querySelector('.tv-drop').hidden = false;
+        }
+
+        // Clears the red "purpose or a picture" outlines once either is given.
+        function tvLockFixed(el) {
+            const box = el.closest('.tv-lock');
+            if (!box || lockScreenProblem(tvLockFromEl(box))) return;
+            box.querySelectorAll('.tv-err').forEach(x => x.classList.remove('tv-err'));
         }
 
         function tvLockKind(radio) {
@@ -1167,17 +1254,20 @@
             const name = box.dataset.name;
             const kind = box.querySelector(`input[name="${name}-kind"]:checked`).value;
             if (kind !== 'countdown') return { kind: 'default' };
-            return {
+            const ls = {
                 kind,
                 purpose: box.querySelector('[data-l="purpose"]').value.trim(),
                 minutes: Number(box.querySelector(`input[name="${name}-mins"]:checked`).value),
                 audio: box.querySelector('[data-l="audio"]').checked,
             };
+            const pic = box.querySelector('.tv-picture');
+            if (pic && pic.dataset.image) ls.image = pic.dataset.image;
+            return ls;
         }
 
         // " · then ⏳ Bath time, 10 min" under a running countdown.
         function tvThen(ls) {
-            return ls && ls.kind === 'countdown' ? ` · then ⏳ ${ls.purpose}, ${ls.minutes} min` : '';
+            return ls && ls.kind === 'countdown' ? ` · then ${lockLabel(ls)}, ${ls.minutes} min` : '';
         }
 
         // What a countdown lock is showing now: " · ⏳ 12 min to go" or " · time's up".
@@ -1267,17 +1357,25 @@
                 duration = secs + 's';
             }
             if (!duration) { status.textContent = 'Enter a duration first'; return; }
-            const ls = tvLockFromEl(document.getElementById('tv-setup-' + id).querySelector('.tv-lock'));
-            if (ls.kind === 'countdown' && !ls.purpose) { status.textContent = 'Give the countdown a purpose, e.g. Bath time'; return; }
+            const box = document.getElementById('tv-setup-' + id).querySelector('.tv-lock');
+            const ls = tvLockFromEl(box);
+            const problem = lockScreenProblem(ls);
+            if (problem) {
+                box.querySelectorAll('[data-l="purpose"], .tv-drop').forEach(el => el.classList.add('tv-err'));
+                status.textContent = problem;
+                return;
+            }
             tvAction(id, 'start', duration, ls, tvShowValue(id));
         }
 
         // Preview: a picture of the TV screen, drawn here and opened in a new tab.
         function tvPreview(link) {
-            const ls = tvLockFromEl(link.closest('.tv-lock'));
+            const box = link.closest('.tv-lock');
+            const ls = tvLockFromEl(box);
             const until = new Date(Date.now() + (ls.minutes || 0) * 60000)
                 .toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-            const svg = tvLockSVG(ls, until);
+            const pic = box.querySelector('.tv-picture');
+            const svg = tvLockSVG(ls, until, ls.image && pic ? pic.dataset.preview : '');
             const w = window.open('', '_blank');
             if (!w) return;
             w.document.write(`<!doctype html><title>TV preview</title><style>html,body{margin:0;background:#000;height:100%}
@@ -1285,14 +1383,28 @@
             w.document.close();
         }
 
-        // The TV's lock screens at 1920×1080, the same layout the app draws.
-        function tvLockSVG(ls, until) {
+        // The TV's lock screens at 1920×1080, the same layouts the app draws: C (centred,
+        // no picture), or with a picture (Feature 21) A (with its caption) or B (without).
+        function tvLockSVG(ls, until, imageURL) {
             const t = (x, y, size, weight, fill, text) =>
                 `<text x="${x}" y="${y}" font-family="Roboto, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(text)}</text>`;
             let body;
             if (ls.kind !== 'countdown') {
                 body = t(960, 540, 96, 700, '#fff', 'Screen time is up') +
                        t(960, 610, 40, 400, '#ccc', 'A parent can add more time from the dashboard');
+            } else if (imageURL) {
+                // Mirrors LockLayout.of in the TV app: picture left, ring right.
+                const hasPurpose = !!ls.purpose, cx = 1440, cy = 540, r = 356, k = r / 420, c = 2 * Math.PI * r, left = 0.97;
+                const bottom = hasPurpose ? 799 : 983;
+                body = `<image href="${esc(imageURL)}" x="115" y="97" width="883" height="${bottom - 97}" preserveAspectRatio="xMidYMid meet"/>
+                    <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#222" stroke-width="${22 * k}"/>
+                    <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="${22 * k}" stroke-linecap="round"
+                        stroke-dasharray="${c * left} ${c}" transform="rotate(-90 ${cx} ${cy}) translate(0 ${2 * cy}) scale(1 -1)"/>` +
+                    (hasPurpose ? t(557, 886, 56, 500, '#ddd', ls.purpose) : '') +
+                    t(cx, cy + 60 * k, 300 * k, 200, '#fff', String(ls.minutes)) +
+                    t(cx, cy + 140 * k, 60 * k, 300, '#bbb', 'minutes') +
+                    t(cx, cy + 260 * k, 52 * k, 300, '#999', `until ${until}`) +
+                    (ls.audio ? t(1780, 1030, 36, 400, '#666', '🔊') : '');
             } else {
                 const r = 420, c = 2 * Math.PI * r, left = 0.97; // just started
                 body = `<circle cx="960" cy="540" r="${r}" fill="none" stroke="#222" stroke-width="22"/>

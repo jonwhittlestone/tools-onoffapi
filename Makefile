@@ -1,4 +1,4 @@
-.PHONY: run build test fmt lint clean docker-build docker-up docker-down deploy set-remote-env show-remote-env show-session-log automations ha-entities
+.PHONY: run build test test-go test-js fmt lint clean docker-build docker-up docker-down deploy set-remote-env show-remote-env show-session-log automations ha-entities
 
 BINARY=bin/onoffapi
 PORT?=8080
@@ -16,9 +16,15 @@ build:
 	go build -o $(BINARY) main.go
 	@echo "Binary written to $(BINARY)"
 
-# Run all tests
-test:
+# Run all tests: Go, then the dashboard's JavaScript
+test: test-go test-js
+
+test-go:
 	go test ./... -v
+
+# Dashboard JavaScript: zero-dependency node --test (Node 18+), no npm
+test-js:
+	node --test "test/js/*.test.js"
 
 # Run tests with coverage report
 test-cover:

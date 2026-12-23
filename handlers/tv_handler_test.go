@@ -24,6 +24,7 @@ func newTVTestHandler(t *testing.T) (*MachineHandler, *http.ServeMux) {
 	h := NewMachineHandler(models.NewStore())
 	h.tvStore = newTVStore("")
 	h.sessionLog = newSessionLog("")
+	h.lockImages = newLockImageStore(t.TempDir())
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 	return h, mux

@@ -186,10 +186,15 @@ func (h *MachineHandler) startTV(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ls.Image != "" && !h.lockImages.has(ls.Image) {
+		writeError(w, http.StatusBadRequest, "invalid lock_screen: that picture isn't uploaded (or was cleared away)")
+		return
+	}
 	now := h.now()
 	h.sessionLog.finish(m.ID, "", now) // a replaced countdown ends here
 	h.tvStore.startWith(m.ID, time.Duration(secs)*time.Second, ls, show, now)
 	h.sessionLog.start(m.ID, "", tvSessionAction, secs, now)
+	h.sweepLockImages(now)
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
 }
 
@@ -224,6 +229,7 @@ func (h *MachineHandler) lockTV(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 	h.tvStore.lock(m.ID)
 	h.sessionLog.finish(m.ID, "", now)
+	h.sweepLockImages(now)
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
 }
 
@@ -236,6 +242,7 @@ func (h *MachineHandler) unlockTV(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 	h.tvStore.unlock(m.ID, now)
 	h.sessionLog.finish(m.ID, "", now)
+	h.sweepLockImages(now)
 	writeJSON(w, http.StatusOK, h.tvStore.get(m.ID, now))
 }
 

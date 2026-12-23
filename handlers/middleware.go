@@ -10,6 +10,7 @@ import (
 var (
 	tvStatePath      = regexp.MustCompile(`^/machines/[^/]+/tv/state$`)
 	tvCodeUnlockPath = regexp.MustCompile(`^/machines/[^/]+/tv/code-unlock$`)
+	tvLockImagePath  = regexp.MustCompile(`^/machines/[^/]+/tv/lock-images/[0-9a-f]{16}$`)
 	automationsPath  = regexp.MustCompile(`^/automations(/[^/]+/(toggle|brightness))?$`)
 )
 
@@ -24,9 +25,11 @@ func automationsDoor(r *http.Request) bool {
 	return (r.Method == http.MethodGet && !action) || (r.Method == http.MethodPost && action)
 }
 
-// deviceDoor reports whether r is one of the two requests a TV's token may make.
+// deviceDoor reports whether r is one of the three requests a TV's token may
+// make: its state, a code unlock, and fetching its lock picture (Feature 21).
 func deviceDoor(r *http.Request) bool {
 	return (r.Method == http.MethodGet && tvStatePath.MatchString(r.URL.Path)) ||
+		(r.Method == http.MethodGet && tvLockImagePath.MatchString(r.URL.Path)) ||
 		(r.Method == http.MethodPost && tvCodeUnlockPath.MatchString(r.URL.Path))
 }
 
@@ -55,9 +58,9 @@ func RequireAuth(apiKey, automationsToken string, next http.Handler) http.Handle
 			return
 		}
 
-		// A TV's device token opens exactly two doors: GET /machines/{id}/tv/state
-		// and POST /machines/{id}/tv/code-unlock. The handler checks it against
-		// that TV's own secret (Feature 8).
+		// A TV's device token opens exactly three doors: GET /machines/{id}/tv/state,
+		// POST /machines/{id}/tv/code-unlock and GET /machines/{id}/tv/lock-images/{img}.
+		// The handler checks it against that TV's own secret (Feature 8).
 		if r.Header.Get("X-Device-Token") != "" && deviceDoor(r) {
 			next.ServeHTTP(w, r)
 			return

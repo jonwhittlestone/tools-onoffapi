@@ -3666,7 +3666,7 @@ Branches: `feature/22-giphy-lock-gif` (onoffapi; this plan is committed on it), 
 | # | Repo | TDD | Commit | SHA | Status |
 |---|------|-----|--------|-----|--------|
 | 131 | onoffapi | 🔴 | test: `GET /giphy/key` (200 with the key, 404 without, closed to the device token); import `{"giphy":id}` against a fake Giphy: picks `original.webp` ≤ 5 MB, else `downsized_medium`, else `fixed_height.webp`, else 422; rating `g` sent; a bad id → 400; a non-giphy host in the reply → refused; not GIF/WebP → 400; same GIF → same id; GET serves `image/gif`/`image/webp`; state says `animated`; the sweep removes `.gif`/`.webp` too | `ae88335` | 🔴 ✅ |
-| 132 | onoffapi | 🟢 | feat: `giphyClient`, the JSON import, multi-extension store, `animated` | | |
+| 132 | onoffapi | 🟢 | feat: `giphyClient`, the JSON import, multi-extension store, `animated` | `92aea36` | 🟢 ✅ |
 | 133 | onoffapi | 🔴 | test(js): `giphyTiles(json)` (id, WebP preview, title; skips any without `fixed_width.webp`), `lockLabel` with 🎞 | | |
 | 134 | onoffapi | 🟢 | feat(js): `static/giphy.js` | | |
 | 135 | onoffapi | — | feat(ui): 🔍 GIPHY panel, grid, "Powered by GIPHY", choose → thumbnail, preview A/B animated (Playwright at 390 px with Giphy stubbed by `page.route`) | | |
@@ -3695,4 +3695,17 @@ func (f *fakeGiphy) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.asked = append(f.asked, r.URL.String())
 	…
 }
+```
+- **2026-12-23:** Jon made a Giphy **API** key (not SDK: this feature uses none of the SDK's UI components) and set `GIPHY_API_KEY` on doylestonex himself. I checked it with one search from doylestonex without printing it: 200. The reply matched the plan: `original.webp` 189 KB, `downsized_medium` a GIF, `fixed_height.webp` at 200 px. `original` also has a GIF `url`, which isn't needed.
+- **2026-12-23:** commit 132 (`92aea36`): all tests green.
+  - **Redirects:** Go's `http.Client` follows them **before** the code sees the response, so checking `res.Request.URL` afterwards would be too late: the redirected address would already have been requested. `CheckRedirect: giphyRedirect` refuses a redirect off Giphy before it's followed. A ninth refusal case tests it (a 302 to `169.254.169.254`, never requested).
+  - **Store:** `lockImageStore.write(b, ext)` is shared by the JPEG path and the Giphy path. `find(id)` returns the stored file and its extension, and `lockImageExts` maps the extension to the `Content-Type` it's served with.
+  - **`.env.example`** gains `GIPHY_API_KEY`.
+
+```go
+// Refuse before following, not after: by then the request has been made.
+CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 || !giphyHost(req.URL) { return errGiphyUpstream }
+	return nil
+},
 ```

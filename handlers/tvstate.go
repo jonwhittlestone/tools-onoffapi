@@ -459,13 +459,20 @@ func (s *tvStore) get(id string, now time.Time) tvView {
 }
 
 // settle seeds a TV's blocks the first time it's read and applies the lazy
-// counting→locked transition. Caller holds mu.
+// counting→locked transition, then locked→idle for a countdown that unlocks
+// at zero (Feature 23). Caller holds mu.
 func (s *tvStore) settle(id string, now time.Time) tvState {
 	st := s.states[id]
 	changed := st.seed(now)
 	if st.State == "counting" && st.EndsAt != nil && !now.Before(*st.EndsAt) {
 		at := *st.EndsAt
 		st.State, st.EndsAt, st.LockedAt = "locked", nil, &at
+		changed = true
+	}
+	// Feature 23: a countdown lock that unlocks at zero.
+	if ls := st.LockScreen; st.State == "locked" && ls != nil && ls.Then == "unlock" && st.LockedAt != nil &&
+		!now.Before(st.LockedAt.Add(time.Duration(ls.Minutes)*time.Minute)) {
+		st.State, st.LockScreen, st.LockedAt = "idle", nil, nil
 		changed = true
 	}
 	if changed {

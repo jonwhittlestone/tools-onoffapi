@@ -1469,7 +1469,9 @@
             tvAction(id, 'start', duration, ls, tvShowValue(id));
         }
 
-        // Preview: a picture of the TV screen, drawn here and opened in a new tab.
+        // Preview: the TV screen, drawn here and opened in a new tab. A countdown runs live
+        // (Feature 24): this tab moves the ring and the minutes each second with previewFrame,
+        // as the TV would, and at zero shows what ③b chose. ⏩ runs it 30 times as fast.
         function tvPreview(link) {
             const box = link.closest('.tv-lock');
             const ls = tvLockFromEl(box);
@@ -1480,15 +1482,54 @@
             const w = window.open('', '_blank');
             if (!w) return;
             w.document.write(`<!doctype html><title>TV preview</title><style>html,body{margin:0;background:#000;height:100%}
-                svg{display:block;width:100%;height:100%}</style>${svg}`);
+                svg{display:block;width:100%;height:100%}
+                .pv-ff{position:fixed;right:12px;bottom:12px;font:16px sans-serif;padding:6px 12px;border-radius:6px;
+                    border:1px solid #555;background:#222;color:#ddd;cursor:pointer}
+                .pv-ff[aria-pressed="true"]{background:#8fb3c9;color:#000}</style>${svg}` +
+                (ls.kind === 'countdown' ? '<button class="pv-ff" aria-pressed="false">⏩ Fast-forward</button>' : ''));
             w.document.close();
+            if (ls.kind === 'countdown') tvPreviewRun(w, ls);
+        }
+
+        function tvPreviewRun(w, ls) {
+            const d = w.document, total = ls.minutes * 60;
+            const arc = d.querySelector('.pv-arc'), c = Number(arc.dataset.c);
+            const ff = d.querySelector('.pv-ff');
+            let left = total, speed = 1, last = Date.now();
+            ff.onclick = () => {
+                speed = speed === 1 ? 30 : 1;
+                ff.setAttribute('aria-pressed', String(speed !== 1));
+            };
+            const draw = () => {
+                const f = previewFrame(left, ls.minutes);
+                arc.setAttribute('stroke-dasharray', `${c * f.sweep} ${c}`);
+                arc.style.visibility = f.sweep > 0 ? '' : 'hidden'; // a round cap on nothing is still a dot
+                d.querySelector('.pv-num').textContent = f.number;
+                d.querySelector('.pv-unit').textContent = f.unit;
+                if (left <= 0 && ls.then === 'unlock') {
+                    d.querySelectorAll('.pv-num, .pv-unit, .pv-until').forEach(e => e.style.display = 'none');
+                    d.querySelector('.pv-end').style.display = '';
+                }
+            };
+            const timer = setInterval(() => {
+                if (w.closed) { clearInterval(timer); return; }
+                const now = Date.now();
+                left = Math.max(0, left - (now - last) / 1000 * speed);
+                last = now;
+                draw();
+                if (left <= 0) { clearInterval(timer); ff.remove(); }
+            }, 250);
+            draw();
         }
 
         // The TV's lock screens at 1920×1080, the same layouts the app draws: C (centred,
         // no picture), or with a picture (Feature 21) A (with its caption) or B (without).
         function tvLockSVG(ls, until, imageURL) {
-            const t = (x, y, size, weight, fill, text) =>
-                `<text x="${x}" y="${y}" font-family="Roboto, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(text)}</text>`;
+            const t = (x, y, size, weight, fill, text, cls = '') =>
+                `<text ${cls ? `class="${cls}" ` : ''}x="${x}" y="${y}" font-family="Roboto, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(text)}</text>`;
+            // Feature 24: at zero, a countdown that unlocks the TV (③b) says so. Hidden until then.
+            const end = (x, y, k) => `<g class="pv-end" style="display:none">` +
+                t(x, y, 110 * k, 400, '#fff', '🔓') + t(x, y + 110 * k, 64 * k, 300, '#ddd', 'The TV unlocks') + `</g>`;
             let body;
             if (ls.kind !== 'countdown') {
                 body = t(960, 540, 96, 700, '#fff', 'Screen time is up') +
@@ -1499,22 +1540,22 @@
                 const bottom = hasPurpose ? 799 : 983;
                 body = `<image href="${esc(imageURL)}" x="115" y="97" width="883" height="${bottom - 97}" preserveAspectRatio="xMidYMid meet"/>
                     <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#222" stroke-width="${22 * k}"/>
-                    <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="${22 * k}" stroke-linecap="round"
+                    <circle class="pv-arc" data-c="${c}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="${22 * k}" stroke-linecap="round"
                         stroke-dasharray="${c * left} ${c}" transform="rotate(-90 ${cx} ${cy}) translate(0 ${2 * cy}) scale(1 -1)"/>` +
                     (hasPurpose ? t(557, 886, 56, 500, '#ddd', ls.purpose) : '') +
-                    t(cx, cy + 60 * k, 300 * k, 200, '#fff', String(ls.minutes)) +
-                    t(cx, cy + 140 * k, 60 * k, 300, '#bbb', 'minutes') +
-                    t(cx, cy + 260 * k, 52 * k, 300, '#999', `until ${until}`) +
+                    t(cx, cy + 60 * k, 300 * k, 200, '#fff', String(ls.minutes), 'pv-num') +
+                    t(cx, cy + 140 * k, 60 * k, 300, '#bbb', 'minutes', 'pv-unit') +
+                    t(cx, cy + 260 * k, 52 * k, 300, '#999', `until ${until}`, 'pv-until') + end(cx, cy, k) +
                     (ls.audio ? t(1780, 1030, 36, 400, '#666', '🔊') : '');
             } else {
                 const r = 420, c = 2 * Math.PI * r, left = 0.97; // just started
                 body = `<circle cx="960" cy="540" r="${r}" fill="none" stroke="#222" stroke-width="22"/>
-                    <circle cx="960" cy="540" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="22" stroke-linecap="round"
+                    <circle class="pv-arc" data-c="${c}" cx="960" cy="540" r="${r}" fill="none" stroke="#8fb3c9" stroke-width="22" stroke-linecap="round"
                         stroke-dasharray="${c * left} ${c}" transform="rotate(-90 960 540) translate(0 1080) scale(1 -1)"/>` + // drawn anticlockwise from 12: it drains clockwise, as on the TV
                     t(960, 330, 48, 500, '#ddd', ls.purpose || 'Purpose') +
-                    t(960, 600, 300, 200, '#fff', String(ls.minutes)) +
-                    t(960, 680, 60, 300, '#bbb', 'minutes') +
-                    t(960, 800, 52, 300, '#999', `until ${until}`) +
+                    t(960, 600, 300, 200, '#fff', String(ls.minutes), 'pv-num') +
+                    t(960, 680, 60, 300, '#bbb', 'minutes', 'pv-unit') +
+                    t(960, 800, 52, 300, '#999', `until ${until}`, 'pv-until') + end(960, 520, 1) +
                     (ls.audio ? t(1780, 1030, 36, 400, '#666', '🔊') : '');
             }
             return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#000"/>${body}</svg>`;

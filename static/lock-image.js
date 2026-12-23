@@ -32,6 +32,14 @@
     return ls && ls.kind === "countdown" && ls.then === "unlock" ? ", then 🔓" : "";
   }
 
+  // Feature 24: one second of the live preview, as the TV draws it: whole minutes rounded
+  // up (the app's shownMinutes), "minute" at 1, and the ring's share left (Ring.sweep).
+  function previewFrame(secsLeft, minutes) {
+    var s = Math.max(0, secsLeft), m = Math.ceil(s / 60);
+    return { number: String(m), unit: m === 1 ? "minute" : "minutes", sweep: Math.min(1, s / (minutes * 60)) };
+  }
+
+  window.previewFrame = previewFrame;
   window.thenLabel = thenLabel;
   window.lockScreenProblem = lockScreenProblem;
   window.lockLabel = lockLabel;

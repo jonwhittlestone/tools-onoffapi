@@ -3493,7 +3493,7 @@ Branches: `feature/21-lock-image` (onoffapi; this plan is committed on it), `fea
 | 127 | tv-screentime | 🔴 | test: `LockScreen.parse` image-only and both; `Decide` passes the image; `LockLayout` A/B/C rectangles; an image id change means a fetch, the same id doesn't | `78b434f` | 🔴 ✅ |
 | 128 | tv-screentime | 🟢 | feat: `LockScreen.image`, `LockLayout`, `LockImageCache` | `be9a3d3` | 🟢 ✅ |
 | 129 | tv-screentime | — | feat(ui): fetch with `X-Device-Token`, draw layouts A/B, v0.7.0 | `e26f85c` | ✅ |
-| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | — | 🚧 server deployed and smoke-tested; TVs waiting on wireless debugging |
+| 130 | both | — | deploy onoffapi (back up `tv-state.json`), install v0.7.0 on both TVs, live test (picture + purpose, picture only, purpose only, neither refused, offline fallback), PRs, CI green, merge | `6bcdac6`, `54a1383` | ✅ living room; front room still on v0.6 |
 
 ### Log
 
@@ -3540,3 +3540,14 @@ const pic = e.target.closest?.('.tv-picture') || (open.length === 1 ? open[0] : 
     - `lock-images/` is created in `/home/admin/onoffapi-data`.
   - **No session was started** on a family TV. The TVs aren't reachable over adb (wireless debugging is off), so v0.7.0 isn't installed yet.
   - **v0.6 stays safe meanwhile:** it reads a picture-only countdown as the plain lock, so the TV still locks.
+- **2026-12-23:** commit 130, part 2.
+  - **Merged:** onoffapi PR #65 (`6bcdac6`, CI green including `make test-js`) and tools-tv-screentime PR #7 (`54a1383`, CI green).
+  - **Living-room TV on v0.7.0:** I paired it again over Wi-Fi with Jon's code and ran `make install`, which kept its provisioning.
+  - **Live test** (each was a 1 s timer into a 10-minute countdown lock; screenshots in the vault, `26-onoffapi/mockups/21-live-*.png`):
+    - **A, picture and purpose:** the picture on the left, the caption under it, the ring and "10 minutes until 14:41" on the right.
+    - **Fallback:** I moved the picture aside on the server right after Start, so the TV got a 404. It showed the ring alone, retried, and drew **B** (picture only) 10 s after the file was put back.
+    - **C, purpose only:** "Bath time" over the ring, unchanged from Feature 15.
+    - **Neither:** refused with 400 (server smoke test, part 1) and by the dashboard.
+    - Then I unlocked it: idle, online, and the lock window gone.
+  - **Open:** the front-room TV is still on v0.6.0. It wasn't answering (asleep or a new IP). Install with `make install DEVICE=<ip:port>` once it's back on wireless debugging.
+  - **Note:** with Android TV Settings open, the screenshot doesn't include the lock: Settings hides other apps' overlays. On the Home screen it shows as normal.
